@@ -3,10 +3,11 @@ import { Toaster as Sonner } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { BrowserRouter, Routes, Route } from "react-router-dom";
-import { ProtectedRoute } from "@/components/ProtectedRoute";
 import Login from "./pages/Login";
+import Signup from "./pages/Signup";
 import Staff from "./pages/Staff";
 import KDS from "./pages/KDS";
+import Bar from "./pages/Bar";
 import Billing from "./pages/Billing";
 import NotFound from "./pages/NotFound";
 
@@ -24,30 +25,12 @@ const App = () => (
       <BrowserRouter>
         <Routes>
           <Route path="/" element={<Login />} />
-          <Route
-            path="/staff"
-            element={
-              <ProtectedRoute allowedRoles={['staff', 'owner']}>
-                <Staff />
-              </ProtectedRoute>
-            }
-          />
-          <Route
-            path="/kds"
-            element={
-              <ProtectedRoute allowedRoles={['kitchen', 'owner']}>
-                <KDS />
-              </ProtectedRoute>
-            }
-          />
-          <Route
-            path="/billing"
-            element={
-              <ProtectedRoute allowedRoles={['owner']}>
-                <Billing />
-              </ProtectedRoute>
-            }
-          />
+          <Route path="/login" element={<Login />} />
+          <Route path="/signup" element={<Signup />} />
+          <Route path="/staff" element={<Staff />} />
+          <Route path="/kds" element={<KDS />} />
+          <Route path="/bar" element={<Bar />} />
+          <Route path="/billing" element={<Billing />} />
           <Route path="*" element={<NotFound />} />
         </Routes>
       </BrowserRouter>
