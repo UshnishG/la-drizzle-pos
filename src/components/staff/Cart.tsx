@@ -1,154 +1,383 @@
+import { useState } from 'react';
 import { useCartStore, getCartItemKey } from '@/stores/cartStore';
 import { Button } from '@/components/ui/button';
-import { supabase } from '@/integrations/supabase/client';
-import { useQueryClient } from '@tanstack/react-query';
+import { Input } from '@/components/ui/input';
 import { toast } from 'sonner';
-import { useState } from 'react';
-import { Minus, Plus, Send, Trash2 } from 'lucide-react';
-import { calculateIndianTaxes } from '@/lib/taxCalculations';
+import {
+  ChefHat,
+  Clock,
+  Loader2,
+  Minus,
+  Plus,
+  Send,
+  ShoppingBag,
+  Trash2,
+  Wine,
+} from 'lucide-react';
+import { calculateDynamicTaxes } from '@/lib/taxCalculations';
+import { createIdempotencyKey, formatINR, PosApiError } from '@/lib/posApi';
+import { enqueueOfflineAction } from '@/lib/offlineQueue';
+import type { OrderType, OrderWithItems, RestaurantSettings, RestaurantTable, TaxProfile, TaxRate } from '@/types/database';
+import { cn } from '@/lib/utils';
 
-export function Cart() {
-  const { items, selectedTableId, clearCart, updateQuantity, removeItem, getSubtotal, getTax, getTotal } = useCartStore();
-  const queryClient = useQueryClient();
+interface CartProps {
+  tables: RestaurantTable[];
+  activeOrders: OrderWithItems[];
+  taxProfiles: TaxProfile[];
+  taxRates: TaxRate[];
+  settings: RestaurantSettings | null;
+  submitOrder: (body: Record<string, unknown>) => Promise<{ order: OrderWithItems; tickets: Array<{ ticket_type: string; ticket_number: number }> }>;
+  onSuccess?: () => void;
+}
+
+export function Cart({
+  tables,
+  activeOrders,
+  taxProfiles,
+  taxRates,
+  settings,
+  submitOrder,
+  onSuccess,
+}: CartProps) {
+  const {
+    items,
+    selectedTableId,
+    orderType,
+    orderNotes,
+    customerName,
+    customerPhone,
+    deliveryAddress,
+    setOrderType,
+    setOrderNotes,
+    setCustomerInfo,
+    updateQuantity,
+    updateInstructions,
+    removeItem,
+    clearCart,
+  } = useCartStore();
+
   const [sending, setSending] = useState(false);
+  const [tab, setTab] = useState<'cart' | 'rounds'>('cart');
 
-  async function handleSendToKitchen() {
-    if (!selectedTableId || items.length === 0) return;
-    setSending(true);
+  const selectedTable = tables.find((t) => t.id === selectedTableId);
+  const tableOrders = selectedTableId
+    ? activeOrders.filter((o) => o.table_id === selectedTableId)
+    : [];
 
-    try {
-      const { data: session } = await supabase.auth.getSession();
-      const userId = session.session?.user?.id;
+  const taxPreview = calculateDynamicTaxes(
+    items,
+    'none',
+    0,
+    taxProfiles,
+    taxRates,
+    settings?.default_tax_profile_id
+  );
 
-      // Always create a NEW order for this table when sending to kitchen.
-      const taxBreakdown = calculateIndianTaxes(items, 'none', 0);
-      const subtotal = taxBreakdown.subtotal;
-      const tax = taxBreakdown.totalTax;
-      const total = taxBreakdown.grandTotal;
+  async function handleSubmit(hold = false) {
+    if (orderType === 'dine_in' && !selectedTableId) {
+      toast.error('Select a table first');
+      return;
+    }
+    if (items.length === 0) {
+      toast.error('Add at least one item');
+      return;
+    }
 
-      const { data: order, error: orderError } = await supabase
-        .from('orders')
-        .insert({
-          table_id: selectedTableId,
-          status: 'pending',
-          subtotal,
-          tax,
-          total,
-          discount_type: 'none',
-          discount_value: 0,
-          discount_amount: 0,
-          cgst: taxBreakdown.cgst,
-          sgst: taxBreakdown.sgst,
-          vat: taxBreakdown.vat,
-          created_by: userId,
-        } as any)
-        .select()
-        .single();
-
-      if (orderError) throw orderError;
-
-      const orderItems = items.map((i) => ({
-        order_id: order.id,
+    const idempotencyKey = createIdempotencyKey();
+    const payload = {
+      table_id: orderType === 'dine_in' ? selectedTableId : null,
+      order_type: orderType,
+      source: 'pos',
+      idempotency_key: idempotencyKey,
+      notes: orderNotes.trim() || null,
+      customer_name: customerName.trim() || null,
+      customer_phone: customerPhone.trim() || null,
+      delivery_address: orderType === 'delivery' ? deliveryAddress.trim() || null : null,
+      hold,
+      items: items.map((i) => ({
         menu_item_id: i.menu_item.id,
-        variant_id: i.variant?.id && i.variant.id !== 'custom' ? i.variant.id : null,
-        variant_name: i.variant?.variant_name || null,
+        variant_id: i.variant?.id || null,
         quantity: i.quantity,
-        unit_price: i.variant?.price ?? i.menu_item.price,
-        special_instructions: i.special_instructions,
-        status: 'pending' as const,
-        tax_type: i.menu_item.tax_type,
-        is_void: false,
-      }));
+        special_instructions: i.special_instructions || '',
+        addons: (i.addons || []).map((a) => ({ addon_id: a.id, quantity: 1 })),
+      })),
+    };
 
-      const { error: itemsError } = await supabase.from('order_items').insert(orderItems);
-      if (itemsError) throw itemsError;
-
-      await supabase.from('tables').update({ status: 'occupied' }).eq('id', selectedTableId);
-      toast.success('Order sent to kitchen!', { duration: 1000 });
-
-      clearCart();
-      queryClient.invalidateQueries({ queryKey: ['orders'] });
-      queryClient.invalidateQueries({ queryKey: ['kds-orders'] });
-      queryClient.invalidateQueries({ queryKey: ['billing-orders'] });
-      queryClient.invalidateQueries({ queryKey: ['tables'] });
-    } catch (err: any) {
-      toast.error(err.message || 'Failed to send order');
+    setSending(true);
+    try {
+      const res = await submitOrder(payload);
+      const ticketsSummary = (res.tickets || [])
+        .map((t) => `${t.ticket_type} #${t.ticket_number}`)
+        .join(' · ');
+      toast.success(
+        hold
+          ? `Order #${res.order.order_number || ''} held`
+          : `Sent! ${ticketsSummary || `Order #${res.order.order_number || ''}`}`,
+        { duration: 3000 }
+      );
+      clearCart(true);
+      onSuccess?.();
+    } catch (err) {
+      if (err instanceof PosApiError && err.code === 'NETWORK_ERROR' && !hold) {
+        enqueueOfflineAction('staff/order/submit', payload);
+        toast.warning('Offline: order queued for sync. Verify once connection returns.');
+        clearCart(true);
+      } else {
+        toast.error(err instanceof Error ? err.message : 'Failed to submit order');
+      }
     } finally {
       setSending(false);
     }
   }
 
-  if (items.length === 0) {
-    return (
-      <div className="pos-surface flex flex-col items-center justify-center p-6 text-center">
-        <p className="text-sm text-muted-foreground">Cart is empty</p>
-        <p className="text-xs text-muted-foreground">Select a table, then add items</p>
-      </div>
-    );
-  }
-
   return (
-    <div className="pos-surface flex flex-col p-4">
-      <h2 className="mb-3 font-display text-lg font-semibold">Current Order</h2>
-      <div className="flex-1 space-y-2 overflow-auto">
-        {items.map((item) => {
-          const key = getCartItemKey(item);
-          const price = item.variant?.price ?? item.menu_item.price;
-          return (
-            <div key={key} className="flex items-center gap-2 rounded-lg bg-muted/50 p-2">
-              <div className="flex-1 min-w-0">
-                <p className="text-sm font-medium truncate">
-                  {item.menu_item.name} {item.variant && <span className="text-xs text-muted-foreground ml-1">({item.variant.variant_name})</span>}
-                </p>
-                <p className="text-xs text-muted-foreground">₹{(price * item.quantity).toFixed(2)}</p>
+    <div className="pos-surface flex h-full flex-col overflow-hidden">
+      {/* Mode Switcher */}
+      <div className="border-b p-3 space-y-2.5">
+        <div className="grid grid-cols-3 rounded-lg bg-muted p-1 gap-1">
+          {(['dine_in', 'takeaway', 'delivery'] as OrderType[]).map((t) => (
+            <button
+              key={t}
+              type="button"
+              onClick={() => setOrderType(t)}
+              className={cn(
+                'rounded-md py-1.5 text-[11px] font-semibold uppercase tracking-wide transition-colors',
+                orderType === t ? 'bg-card text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'
+              )}
+            >
+              {t === 'dine_in' ? 'Dine-In' : t === 'takeaway' ? 'Takeaway' : 'Delivery'}
+            </button>
+          ))}
+        </div>
+
+        <div className="flex items-center justify-between gap-2">
+          <div className="min-w-0">
+            <div className="text-sm font-semibold truncate">
+              {orderType === 'dine_in'
+                ? selectedTable
+                  ? selectedTable.label || `Table ${selectedTable.number}`
+                  : 'No table selected'
+                : orderType === 'takeaway'
+                ? 'Takeaway Order'
+                : 'Delivery Order'}
+            </div>
+            {tableOrders.length > 0 && orderType === 'dine_in' && (
+              <div className="text-[11px] text-amber-700 font-medium">
+                {tableOrders.length} active round{tableOrders.length > 1 ? 's' : ''} ·{' '}
+                {formatINR(tableOrders.reduce((s, o) => s + Number(o.total || 0), 0))}
               </div>
-              <div className="flex items-center gap-1">
-                <button
-                  onClick={() => updateQuantity(key, item.quantity - 1)}
-                  className="touch-target flex h-8 w-8 items-center justify-center rounded-lg bg-secondary text-secondary-foreground active:scale-95"
-                >
-                  <Minus className="h-3 w-3" />
-                </button>
-                <span className="w-6 text-center text-sm font-bold">{item.quantity}</span>
-                <button
-                  onClick={() => updateQuantity(key, item.quantity + 1)}
-                  className="touch-target flex h-8 w-8 items-center justify-center rounded-lg bg-secondary text-secondary-foreground active:scale-95"
-                >
-                  <Plus className="h-3 w-3" />
-                </button>
-                <button
-                  onClick={() => removeItem(key)}
-                  className="touch-target flex h-8 w-8 items-center justify-center rounded-lg text-destructive active:scale-95"
-                >
-                  <Trash2 className="h-3 w-3" />
-                </button>
+            )}
+          </div>
+          {orderType === 'dine_in' && tableOrders.length > 0 && (
+            <div className="flex rounded-lg border p-0.5 text-[11px]">
+              <button
+                type="button"
+                onClick={() => setTab('cart')}
+                className={cn('px-2 py-1 rounded-md font-semibold', tab === 'cart' ? 'bg-primary text-primary-foreground' : 'text-muted-foreground')}
+              >
+                New
+              </button>
+              <button
+                type="button"
+                onClick={() => setTab('rounds')}
+                className={cn('px-2 py-1 rounded-md font-semibold', tab === 'rounds' ? 'bg-primary text-primary-foreground' : 'text-muted-foreground')}
+              >
+                Prior ({tableOrders.length})
+              </button>
+            </div>
+          )}
+        </div>
+      </div>
+
+      {tab === 'rounds' && orderType === 'dine_in' ? (
+        <div className="flex-1 overflow-y-auto p-3 space-y-2.5 custom-scrollbar">
+          {tableOrders.map((o) => (
+            <div key={o.id} className="rounded-xl border bg-muted/30 p-3 space-y-2">
+              <div className="flex items-center justify-between text-xs">
+                <span className="font-mono-num font-bold">Order #{o.order_number || o.id.slice(0, 6)}</span>
+                <span className="rounded-full bg-primary/10 px-2 py-0.5 text-[10px] font-bold uppercase text-primary">
+                  {o.status}
+                </span>
+              </div>
+              <div className="space-y-1 text-xs">
+                {o.order_items
+                  .filter((oi) => !oi.is_void)
+                  .map((oi) => (
+                    <div key={oi.id} className="flex justify-between gap-2">
+                      <span className="truncate">
+                        {oi.quantity}× {oi.item_name_snapshot || 'Item'}
+                        {oi.variant_name ? ` (${oi.variant_name})` : ''}
+                      </span>
+                      <span className="font-mono-num shrink-0 text-muted-foreground">
+                        {formatINR(Number(oi.unit_price || 0) * oi.quantity)}
+                      </span>
+                    </div>
+                  ))}
+              </div>
+              <div className="flex justify-between border-t pt-1.5 text-xs font-bold">
+                <span>Round Total</span>
+                <span className="font-mono-num">{formatINR(o.total)}</span>
               </div>
             </div>
-          );
-        })}
-      </div>
-      <div className="mt-4 space-y-1 border-t pt-3">
-        <div className="flex justify-between text-sm">
-          <span className="text-muted-foreground">Subtotal</span>
-          <span>₹{getSubtotal().toFixed(2)}</span>
+          ))}
         </div>
-        <div className="flex justify-between text-sm">
-          <span className="text-muted-foreground">Tax</span>
-          <span>₹{getTax().toFixed(2)}</span>
-        </div>
-        <div className="flex justify-between text-base font-bold">
-          <span>Total</span>
-          <span>₹{getTotal().toFixed(2)}</span>
-        </div>
-      </div>
-      <Button
-        onClick={handleSendToKitchen}
-        disabled={sending || !selectedTableId}
-        className="touch-target mt-4 w-full gap-2 text-base font-semibold"
-      >
-        <Send className="h-4 w-4" />
-        {sending ? 'Sending...' : 'Send Order'}
-      </Button>
+      ) : (
+        <>
+          {/* Cart Items */}
+          <div className="flex-1 overflow-y-auto p-3 space-y-2 custom-scrollbar">
+            {orderType !== 'dine_in' && (
+              <div className="space-y-2 pb-2 mb-2 border-b">
+                <Input
+                  placeholder="Guest name (optional)"
+                  value={customerName}
+                  onChange={(e) => setCustomerInfo({ name: e.target.value })}
+                  className="h-8 text-xs"
+                />
+                <Input
+                  placeholder="Phone (optional)"
+                  value={customerPhone}
+                  onChange={(e) => setCustomerInfo({ phone: e.target.value })}
+                  className="h-8 text-xs"
+                />
+                {orderType === 'delivery' && (
+                  <Input
+                    placeholder="Delivery address"
+                    value={deliveryAddress}
+                    onChange={(e) => setCustomerInfo({ address: e.target.value })}
+                    className="h-8 text-xs"
+                  />
+                )}
+              </div>
+            )}
+
+            {items.length === 0 ? (
+              <div className="flex flex-col items-center justify-center py-12 text-center text-muted-foreground">
+                <ShoppingBag className="h-8 w-8 mb-2 opacity-25" />
+                <p className="text-sm font-medium">Cart is empty</p>
+                <p className="text-xs opacity-75 mt-0.5">Tap any menu item to begin</p>
+              </div>
+            ) : (
+              items.map((item) => {
+                const key = getCartItemKey(item);
+                const unitPrice = Number(item.variant?.price ?? item.menu_item.price ?? 0);
+                const addonTotal = (item.addons || []).reduce((s, a) => s + Number(a.price), 0);
+                const isBar = item.menu_item.station === 'bar' || item.menu_item.is_alcohol;
+                return (
+                  <div key={key} className="rounded-xl border bg-background/70 p-2.5 space-y-1.5">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-1.5">
+                          {isBar ? (
+                            <Wine className="h-3 w-3 shrink-0 text-amber-700" />
+                          ) : (
+                            <ChefHat className="h-3 w-3 shrink-0 text-emerald-700" />
+                          )}
+                          <span className="text-xs font-semibold truncate">{item.menu_item.name}</span>
+                        </div>
+                        {item.variant && (
+                          <div className="text-[11px] text-muted-foreground">{item.variant.variant_name}</div>
+                        )}
+                        {(item.addons || []).length > 0 && (
+                          <div className="text-[10px] text-muted-foreground">
+                            + {(item.addons || []).map((a) => a.name).join(', ')}
+                          </div>
+                        )}
+                      </div>
+                      <span className="font-mono-num text-xs font-bold shrink-0">
+                        {formatINR((unitPrice + addonTotal) * item.quantity)}
+                      </span>
+                    </div>
+
+                    <div className="flex items-center justify-between gap-2">
+                      <Input
+                        value={item.special_instructions}
+                        onChange={(e) => updateInstructions(key, e.target.value)}
+                        placeholder="Note…"
+                        className="h-7 text-[11px] flex-1 bg-card"
+                      />
+                      <div className="flex items-center gap-1 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => updateQuantity(key, item.quantity - 1)}
+                          className="flex h-7 w-7 items-center justify-center rounded-lg border bg-card hover:bg-muted active:scale-95"
+                        >
+                          <Minus className="h-3 w-3" />
+                        </button>
+                        <span className="w-5 text-center font-mono-num text-xs font-bold">{item.quantity}</span>
+                        <button
+                          type="button"
+                          onClick={() => updateQuantity(key, item.quantity + 1)}
+                          className="flex h-7 w-7 items-center justify-center rounded-lg border bg-card hover:bg-muted active:scale-95"
+                        >
+                          <Plus className="h-3 w-3" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => removeItem(key)}
+                          className="flex h-7 w-7 items-center justify-center rounded-lg text-muted-foreground hover:text-destructive"
+                        >
+                          <Trash2 className="h-3 w-3" />
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })
+            )}
+
+            {items.length > 0 && (
+              <Input
+                value={orderNotes}
+                onChange={(e) => setOrderNotes(e.target.value)}
+                placeholder="Whole order note (optional)"
+                className="h-8 text-xs"
+              />
+            )}
+          </div>
+
+          {/* Totals & Actions */}
+          <div className="border-t bg-muted/20 p-3 space-y-2.5">
+            <div className="space-y-1 text-xs">
+              <div className="flex justify-between">
+                <span className="text-muted-foreground">Subtotal</span>
+                <span className="font-mono-num font-medium">{formatINR(taxPreview.subtotal)}</span>
+              </div>
+              {taxPreview.totalTax > 0 && (
+                <div className="flex justify-between">
+                  <span className="text-muted-foreground">Est. Tax (configured)</span>
+                  <span className="font-mono-num font-medium">{formatINR(taxPreview.totalTax)}</span>
+                </div>
+              )}
+              <div className="flex justify-between text-sm font-bold pt-1 border-t">
+                <span>Est. Total</span>
+                <span className="font-mono-num text-primary">{formatINR(taxPreview.grandTotal)}</span>
+              </div>
+            </div>
+
+            <div className="flex gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={sending || items.length === 0}
+                onClick={() => handleSubmit(true)}
+                className="h-11 px-3 gap-1"
+              >
+                <Clock className="h-3.5 w-3.5" /> Hold
+              </Button>
+              <Button
+                type="button"
+                disabled={sending || items.length === 0 || (orderType === 'dine_in' && !selectedTableId)}
+                onClick={() => handleSubmit(false)}
+                className="h-11 flex-1 gap-2 font-semibold"
+              >
+                {sending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
+                Send KOT / BOT
+              </Button>
+            </div>
+          </div>
+        </>
+      )}
     </div>
   );
 }

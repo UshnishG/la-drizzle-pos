@@ -1,207 +1,308 @@
 import jsPDF from 'jspdf';
-import type { OrderWithItems } from '@/types/database';
 import { format } from 'date-fns';
+import type { Invoice, RestaurantSettings } from '@/types/database';
 
-/**
- * GENERATE TAX INVOICE (BILL)
- */
-export function generateBillPDF(order: OrderWithItems) {
-  const doc = new jsPDF();
-  const pageWidth = doc.internal.pageSize.getWidth();
-  const margin = 20;
-  const contentWidth = pageWidth - (margin * 2);
-
-  // 1. Restaurant Header
-  doc.setFontSize(22);
-  doc.setFont('helvetica', 'bold');
-  doc.text('LA DRIZZLE', pageWidth / 2, 20, { align: 'center' });
-
-  doc.setFontSize(10);
-  doc.setFont('helvetica', 'normal');
-  doc.text('A Rustic Bar cum Restaurant', pageWidth / 2, 26, { align: 'center' });
-  doc.text('Malandighi-Shibpur-Joydev Kenduli Road, Malandighi, Durgapur, West Bengal 713212, India', pageWidth / 2, 31, { align: 'center' });
-  doc.text('Ph: +91 9531699309 | +91 8670203635', pageWidth / 2, 36, { align: 'center' });
-
-  doc.setLineWidth(0.5);
-  doc.line(margin, 42, pageWidth - margin, 42);
-
-  // 2. Invoice Meta Data
-  doc.setFontSize(14);
-  doc.setFont('helvetica', 'bold');
-  doc.text('TAX INVOICE', margin, 52);
-
-  doc.setFontSize(9);
-  doc.setFont('helvetica', 'normal');
-  const dateStr = format(new Date(order.created_at), 'dd/MM/yyyy HH:mm');
-  const billNo = order.id.slice(0, 8).toUpperCase();
-
-  doc.text(`Bill No: #${billNo}`, margin, 60);
-  doc.text(`Date: ${dateStr}`, margin, 65);
-  doc.text(`Table: ${order.table?.number || 'N/A'}`, pageWidth - margin, 60, { align: 'right' });
-
-  // 3. Items Table Header
-  let yPos = 75;
-  doc.setFillColor(245, 245, 245);
-  doc.rect(margin, yPos - 5, contentWidth, 8, 'F');
-  doc.setFont('helvetica', 'bold');
-  doc.text('ITEM DESCRIPTION', margin + 2, yPos);
-  doc.text('QTY', pageWidth - 70, yPos, { align: 'center' });
-  doc.text('PRICE', pageWidth - 45, yPos, { align: 'right' });
-  doc.text('AMOUNT', pageWidth - margin - 2, yPos, { align: 'right' });
-
-  // 4. Items List
-  yPos += 8;
-  doc.setFont('helvetica', 'normal');
-
-  order.order_items.forEach((item) => {
-    if (!item.is_void) {
-      const itemName = item.variant_name
-        ? `${item.menu_item?.name} (${item.variant_name})`
-        : item.menu_item?.name || 'Unknown';
-
-      const unitPrice = item.unit_price || item.menu_item?.price || 0;
-      const totalItemPrice = unitPrice * item.quantity;
-
-      // Handle long names
-      const splitName = doc.splitTextToSize(itemName, 60);
-      doc.text(splitName, margin + 2, yPos);
-
-      doc.text(item.quantity.toString(), pageWidth - 70, yPos, { align: 'center' });
-      doc.text(unitPrice.toFixed(2), pageWidth - 45, yPos, { align: 'right' });
-      doc.text(totalItemPrice.toFixed(2), pageWidth - margin - 2, yPos, { align: 'right' });
-
-      yPos += (splitName.length * 6);
-
-      if (item.special_instructions) {
-        doc.setFontSize(8);
-        doc.setTextColor(100);
-        doc.text(`* ${item.special_instructions}`, margin + 4, yPos - 3);
-        doc.setFontSize(9);
-        doc.setTextColor(0);
-        yPos += 5;
-      }
-    }
-  });
-
-  // 5. Totals Section
-  yPos += 5;
-  doc.setDrawColor(200);
-  doc.line(margin, yPos, pageWidth - margin, yPos);
-  yPos += 8;
-
-  const addTotalRow = (label: string, value: number, isBold = false) => {
-    doc.setFont('helvetica', isBold ? 'bold' : 'normal');
-    if (isBold) doc.setFontSize(11);
-    doc.text(label, pageWidth - 80, yPos);
-    doc.text(`Rs. ${value.toFixed(2)}`, pageWidth - margin - 2, yPos, { align: 'right' });
-    yPos += 6;
-    doc.setFontSize(9);
+function getMerchant(invoice?: Partial<Invoice>, settings?: Partial<RestaurantSettings> | null) {
+  const snap = invoice?.merchant_snapshot || {};
+  return {
+    name: snap.name || settings?.name || 'La Drizzle',
+    address: snap.address || settings?.address || 'Configure address in Admin → Settings',
+    phone: snap.phone || settings?.phone || '',
+    gstin: snap.gstin || settings?.gstin || '',
+    fssai: snap.fssai || settings?.fssai_number || '',
+    licence: snap.licence_number || settings?.licence_number || '',
+    upiVpa: snap.upi_vpa || settings?.upi_vpa || '',
+    footer: snap.footer || settings?.receipt_footer || 'Thank you for dining with us!',
   };
-
-  addTotalRow('Subtotal', order.subtotal);
-  if (order.discount_amount > 0) {
-    addTotalRow(`Discount (${order.discount_type === 'percentage' ? order.discount_value + '%' : 'Flat'})`, -order.discount_amount);
-  }
-  if (order.cgst > 0) addTotalRow('CGST (2.5%)', order.cgst);
-  if (order.sgst > 0) addTotalRow('SGST (2.5%)', order.sgst);
-
-  yPos += 2;
-  doc.setLineWidth(0.5);
-  doc.line(pageWidth - 85, yPos, pageWidth - margin, yPos);
-  yPos += 8;
-
-  addTotalRow('GRAND TOTAL', order.total, true);
-
-  // 6. Footer
-  yPos += 20;
-  doc.setFont('helvetica', 'italic');
-  doc.text('Thank you for dining with us!', pageWidth / 2, yPos, { align: 'center' });
-  doc.setFont('helvetica', 'normal');
-  doc.text('Visit us again at La Drizzle', pageWidth / 2, yPos + 6, { align: 'center' });
-
-  doc.save(`Invoice_${billNo}.pdf`);
 }
 
 /**
- * GENERATE Z-REPORT (END OF DAY)
+ * Generates an A4 PDF Tax Invoice strictly from persisted Invoice + InvoiceLine snapshots.
  */
-export function generateZReportPDF(
-  totals: any,
-  dateString: string,
-  tillData?: { startingCash: number; actualCash: number; }
-) {
+export function generateInvoicePDF(invoice: Invoice, settings?: Partial<RestaurantSettings> | null) {
   const doc = new jsPDF();
   const pageWidth = doc.internal.pageSize.getWidth();
-  const margin = 20;
+  const margin = 18;
+  const contentWidth = pageWidth - margin * 2;
+  const m = getMerchant(invoice, settings);
 
-  // Header Styling
-  doc.setFillColor(33, 37, 41);
-  doc.rect(0, 0, pageWidth, 40, 'F');
+  doc.setFillColor(27, 77, 62); // La Drizzle Forest Green
+  doc.rect(0, 0, pageWidth, 8, 'F');
 
-  doc.setTextColor(255, 255, 255);
   doc.setFontSize(22);
   doc.setFont('helvetica', 'bold');
-  doc.text('LA DRIZZLE', margin, 20);
+  doc.setTextColor(26, 29, 27);
+  doc.text(m.name.toUpperCase(), pageWidth / 2, 22, { align: 'center' });
 
-  doc.setFontSize(10);
+  doc.setFontSize(9);
   doc.setFont('helvetica', 'normal');
-  doc.text('MANAGEMENT Z-REPORT', margin, 30);
-  doc.text(format(new Date(dateString), 'EEEE, dd MMM yyyy').toUpperCase(), pageWidth - margin, 30, { align: 'right' });
+  doc.setTextColor(90, 90, 90);
+  if (m.address) {
+    const addrLines = doc.splitTextToSize(m.address, contentWidth - 20);
+    doc.text(addrLines, pageWidth / 2, 28, { align: 'center' });
+  }
+  const metaLine = [
+    m.phone ? `Ph: ${m.phone}` : '',
+    m.gstin ? `GSTIN: ${m.gstin}` : '',
+    m.fssai ? `FSSAI: ${m.fssai}` : '',
+  ].filter(Boolean).join('  |  ');
+  if (metaLine) doc.text(metaLine, pageWidth / 2, 38, { align: 'center' });
 
-  doc.setTextColor(0);
-  let yPos = 55;
+  doc.setDrawColor(210, 200, 185);
+  doc.setLineWidth(0.4);
+  doc.line(margin, 44, pageWidth - margin, 44);
 
-  const addLine = (label: string, value: string, isBold = false) => {
-    doc.setFontSize(10);
-    doc.setFont('helvetica', isBold ? 'bold' : 'normal');
-    doc.text(label, margin, yPos);
-    doc.text(value, pageWidth - margin, yPos, { align: 'right' });
-    yPos += 8;
-  };
+  const invNo = invoice.display_number || `INV-${invoice.invoice_number}`;
+  const issuedDate = invoice.issued_at || invoice.created_at;
 
-  // Sections
-  const addHeader = (text: string) => {
-    yPos += 5;
-    doc.setFontSize(12);
-    doc.setFont('helvetica', 'bold');
-    doc.text(text, margin, yPos);
-    doc.line(margin, yPos + 2, pageWidth - margin, yPos + 2);
-    yPos += 10;
-  };
+  doc.setTextColor(26, 29, 27);
+  doc.setFontSize(12);
+  doc.setFont('helvetica', 'bold');
+  doc.text('TAX INVOICE', margin, 53);
 
-  addHeader('SALES SUMMARY');
-  addLine('Total Orders:', totals.orders.toString());
-  addLine('Gross Revenue (Excl. Tax):', `Rs. ${(totals.revenue - totals.cgst - totals.sgst).toFixed(2)}`);
-  addLine('Total Discounts:', `Rs. ${totals.discounts.toFixed(2)}`);
-  addLine('Taxes (GST):', `Rs. ${(totals.cgst + totals.sgst).toFixed(2)}`);
-  addLine('NET REVENUE:', `Rs. ${totals.revenue.toFixed(2)}`, true);
+  doc.setFontSize(9);
+  doc.setFont('helvetica', 'normal');
+  doc.text(`Invoice No: ${invNo}`, margin, 60);
+  doc.text(`Date: ${format(new Date(issuedDate), 'dd MMM yyyy, HH:mm')}`, margin, 65);
+  doc.text(`Status: ${invoice.status.toUpperCase().replace('_', ' ')}`, pageWidth - margin, 60, { align: 'right' });
+  if (invoice.customer_snapshot?.name) {
+    doc.text(`Customer: ${invoice.customer_snapshot.name}`, pageWidth - margin, 65, { align: 'right' });
+  }
 
-  addHeader('PAYMENT MODES');
-  addLine('Cash:', `Rs. ${totals.cashRevenue.toFixed(2)}`);
-  addLine('Card:', `Rs. ${totals.cardRevenue.toFixed(2)}`);
-  addLine('UPI/Digital:', `Rs. ${totals.upiRevenue.toFixed(2)}`);
+  let yPos = 74;
+  doc.setFillColor(245, 239, 230);
+  doc.rect(margin, yPos - 5, contentWidth, 8, 'F');
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(8.5);
+  doc.text('ITEM', margin + 2, yPos);
+  doc.text('QTY', pageWidth - 72, yPos, { align: 'center' });
+  doc.text('RATE', pageWidth - 46, yPos, { align: 'right' });
+  doc.text('AMOUNT', pageWidth - margin - 2, yPos, { align: 'right' });
 
-  if (tillData) {
-    addHeader('CASH RECONCILIATION');
-    const expected = tillData.startingCash + totals.cashRevenue;
-    const diff = tillData.actualCash - expected;
-    addLine('Opening Cash:', `Rs. ${tillData.startingCash.toFixed(2)}`);
-    addLine('Expected Closing:', `Rs. ${expected.toFixed(2)}`);
-    addLine('Actual Closing:', `Rs. ${tillData.actualCash.toFixed(2)}`);
+  yPos += 8;
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(9);
 
-    if (diff !== 0) {
-      doc.setTextColor(diff < 0 ? 150 : 0, 0, 0);
-      addLine('Discrepancy:', `Rs. ${diff.toFixed(2)}`, true);
-      doc.setTextColor(0);
-    } else {
-      addLine('Drawer Status:', 'BALANCED', true);
+  for (const line of invoice.invoice_lines || []) {
+    const label = line.variant_name ? `${line.item_name} (${line.variant_name})` : line.item_name;
+    const split = doc.splitTextToSize(label, 84);
+    doc.text(split, margin + 2, yPos);
+    doc.text(String(line.quantity), pageWidth - 72, yPos, { align: 'center' });
+    doc.text(Number(line.unit_price).toFixed(2), pageWidth - 46, yPos, { align: 'right' });
+    doc.text(Number(line.line_total).toFixed(2), pageWidth - margin - 2, yPos, { align: 'right' });
+    yPos += split.length * 5.5 + 1.5;
+    if (yPos > 250) {
+      doc.addPage();
+      yPos = 22;
     }
   }
 
-  yPos = 280;
+  yPos += 4;
+  doc.setDrawColor(210, 200, 185);
+  doc.line(margin, yPos, pageWidth - margin, yPos);
+  yPos += 7;
+
+  const row = (label: string, val: number, bold = false) => {
+    doc.setFont('helvetica', bold ? 'bold' : 'normal');
+    doc.setFontSize(bold ? 11 : 9);
+    doc.text(label, pageWidth - 82, yPos);
+    doc.text(`Rs. ${Number(val).toFixed(2)}`, pageWidth - margin - 2, yPos, { align: 'right' });
+    yPos += bold ? 8 : 5.5;
+  };
+
+  row('Subtotal', invoice.subtotal);
+  if (Number(invoice.discount) > 0) row('Discount', -Number(invoice.discount));
+  if (Number(invoice.tax) > 0) row('Taxes', invoice.tax);
+  if (Number(invoice.round_off) !== 0) row('Round Off', invoice.round_off);
+  doc.line(pageWidth - 86, yPos - 2, pageWidth - margin, yPos - 2);
+  yPos += 4;
+  row('GRAND TOTAL', invoice.total, true);
+  if (Number(invoice.tip_amount) > 0) row('Tip', invoice.tip_amount);
+
+  if ((invoice.payments || []).length > 0) {
+    yPos += 4;
+    doc.setFontSize(8.5);
+    doc.setFont('helvetica', 'bold');
+    doc.text('PAYMENTS RECORDED', margin, yPos);
+    yPos += 5;
+    doc.setFont('helvetica', 'normal');
+    for (const p of invoice.payments || []) {
+      const refText = p.external_reference ? ` (${p.external_reference})` : '';
+      const modeTag = p.source === 'gateway' ? 'Verified' : 'Manual';
+      doc.text(`${p.method.toUpperCase()} — ${modeTag}${refText}`, margin, yPos);
+      doc.text(`Rs. ${Number(p.amount).toFixed(2)}`, pageWidth - margin - 2, yPos, { align: 'right' });
+      yPos += 5;
+    }
+  }
+
+  yPos += 14;
+  doc.setFontSize(9);
+  doc.setFont('helvetica', 'italic');
+  doc.setTextColor(90, 90, 90);
+  doc.text(m.footer, pageWidth / 2, yPos, { align: 'center' });
+
+  doc.save(`Invoice_${invNo.replace(/[^A-Za-z0-9-_]/g, '_')}.pdf`);
+}
+
+/**
+ * Opens a clean 58mm / 80mm thermal receipt print window using browser print fallback.
+ */
+export function printThermalReceipt(invoice: Invoice, settings?: Partial<RestaurantSettings> | null, width: '58mm' | '80mm' = '80mm') {
+  const m = getMerchant(invoice, settings);
+  const invNo = invoice.display_number || `INV-${invoice.invoice_number}`;
+  const dateStr = format(new Date(invoice.issued_at || invoice.created_at), 'dd/MM/yyyy HH:mm');
+  const winWidth = width === '58mm' ? '220px' : '300px';
+
+  const linesHtml = (invoice.invoice_lines || [])
+    .map(
+      (l) => `
+      <tr>
+        <td style="padding:2px 0;text-align:left;">${l.item_name}${l.variant_name ? ` (${l.variant_name})` : ''}<div style="font-size:10px;color:#555;">${l.quantity} x ${Number(l.unit_price).toFixed(2)}</div></td>
+        <td style="padding:2px 0;text-align:right;vertical-align:top;">${Number(l.line_total).toFixed(2)}</td>
+      </tr>`
+    )
+    .join('');
+
+  const payHtml = (invoice.payments || [])
+    .map(
+      (p) => `<div style="display:flex;justify-content:space-between;font-size:11px;"><span>${p.method.toUpperCase()} (${p.source === 'gateway' ? 'Verified' : 'Manual'})</span><span>₹${Number(p.amount).toFixed(2)}</span></div>`
+    )
+    .join('');
+
+  const html = `<!doctype html>
+<html>
+<head>
+<meta charset="utf-8" />
+<title>Receipt ${invNo}</title>
+<style>
+  @page { size: ${width} auto; margin: 2mm; }
+  body { font-family: 'Courier New', monospace; width: ${winWidth}; margin: 0 auto; padding: 8px; color: #000; font-size: 12px; }
+  .center { text-align: center; }
+  .hr { border-top: 1px dashed #000; margin: 6px 0; }
+  table { width: 100%; border-collapse: collapse; }
+  .row { display: flex; justify-content: space-between; margin: 2px 0; }
+  .bold { font-weight: 700; }
+</style>
+</head>
+<body>
+  <div class="center">
+    <div style="font-size:16px;font-weight:700;">${m.name.toUpperCase()}</div>
+    ${m.address ? `<div style="font-size:10px;">${m.address}</div>` : ''}
+    ${m.phone ? `<div style="font-size:10px;">Tel: ${m.phone}</div>` : ''}
+    ${m.gstin ? `<div style="font-size:10px;">GSTIN: ${m.gstin}</div>` : ''}
+    ${m.fssai ? `<div style="font-size:10px;">FSSAI: ${m.fssai}</div>` : ''}
+  </div>
+  <div class="hr"></div>
+  <div class="row"><span>Bill: ${invNo}</span><span>${dateStr}</span></div>
+  <div class="row"><span>Status: ${invoice.status.toUpperCase()}</span></div>
+  <div class="hr"></div>
+  <table>
+    <tbody>${linesHtml}</tbody>
+  </table>
+  <div class="hr"></div>
+  <div class="row"><span>Subtotal</span><span>₹${Number(invoice.subtotal).toFixed(2)}</span></div>
+  ${Number(invoice.discount) > 0 ? `<div class="row"><span>Discount</span><span>-₹${Number(invoice.discount).toFixed(2)}</span></div>` : ''}
+  ${Number(invoice.tax) > 0 ? `<div class="row"><span>Tax</span><span>₹${Number(invoice.tax).toFixed(2)}</span></div>` : ''}
+  ${Number(invoice.round_off) !== 0 ? `<div class="row"><span>Round Off</span><span>₹${Number(invoice.round_off).toFixed(2)}</span></div>` : ''}
+  <div class="row bold" style="font-size:14px;margin-top:4px;"><span>TOTAL</span><span>₹${Number(invoice.total).toFixed(2)}</span></div>
+  ${Number(invoice.tip_amount) > 0 ? `<div class="row"><span>Tip</span><span>₹${Number(invoice.tip_amount).toFixed(2)}</span></div>` : ''}
+  ${payHtml ? `<div class="hr"></div>${payHtml}` : ''}
+  <div class="hr"></div>
+  <div class="center" style="font-size:11px;margin-top:6px;">${m.footer}</div>
+  <script>window.onload = function(){ window.print(); };</script>
+</body>
+</html>`;
+
+  const w = window.open('', '_blank', 'width=380,height=640');
+  if (w) {
+    w.document.open();
+    w.document.write(html);
+    w.document.close();
+  }
+}
+
+export interface ZReportData {
+  dateLabel: string;
+  invoiceCount: number;
+  grossBilled: number;
+  netCollections: number;
+  refunds: number;
+  discounts: number;
+  tax: number;
+  expenses: number;
+  tenders: Array<{ method: string; amount: number; count: number }>;
+  startingCash?: number;
+  expectedCash?: number;
+  declaredCash?: number;
+}
+
+export function generateZReportPDF(data: ZReportData, settings?: Partial<RestaurantSettings> | null) {
+  const doc = new jsPDF();
+  const pageWidth = doc.internal.pageSize.getWidth();
+  const margin = 18;
+
+  doc.setFillColor(26, 29, 27);
+  doc.rect(0, 0, pageWidth, 38, 'F');
+  doc.setTextColor(250, 247, 242);
+  doc.setFontSize(20);
+  doc.setFont('helvetica', 'bold');
+  doc.text((settings?.name || 'La Drizzle').toUpperCase(), margin, 19);
+  doc.setFontSize(10);
+  doc.setFont('helvetica', 'normal');
+  doc.text('END-OF-DAY Z-REPORT', margin, 29);
+  doc.text(data.dateLabel, pageWidth - margin, 29, { align: 'right' });
+
+  doc.setTextColor(26, 29, 27);
+  let y = 52;
+  const header = (title: string) => {
+    y += 4;
+    doc.setFontSize(11);
+    doc.setFont('helvetica', 'bold');
+    doc.text(title, margin, y);
+    doc.setDrawColor(189, 133, 56);
+    doc.line(margin, y + 2, pageWidth - margin, y + 2);
+    y += 9;
+  };
+  const line = (label: string, val: string, bold = false) => {
+    doc.setFontSize(10);
+    doc.setFont('helvetica', bold ? 'bold' : 'normal');
+    doc.text(label, margin, y);
+    doc.text(val, pageWidth - margin, y, { align: 'right' });
+    y += 7;
+  };
+
+  header('SALES & COLLECTIONS');
+  line('Invoices Issued', String(data.invoiceCount));
+  line('Gross Billed', `Rs. ${data.grossBilled.toFixed(2)}`);
+  line('Discounts Given', `Rs. ${data.discounts.toFixed(2)}`);
+  line('Taxes Collected', `Rs. ${data.tax.toFixed(2)}`);
+  line('Net Collections', `Rs. ${data.netCollections.toFixed(2)}`, true);
+  line('Refunds Issued', `Rs. ${data.refunds.toFixed(2)}`);
+  line('Expenses Recorded', `Rs. ${data.expenses.toFixed(2)}`);
+
+  header('TENDER BREAKDOWN');
+  if (data.tenders.length === 0) {
+    line('No payments recorded', 'Rs. 0.00');
+  } else {
+    data.tenders.forEach((t) => {
+      line(`${t.method.toUpperCase()} (${t.count})`, `Rs. ${Number(t.amount).toFixed(2)}`);
+    });
+  }
+
+  if (data.startingCash !== undefined && data.expectedCash !== undefined) {
+    header('CASH RECONCILIATION');
+    line('Opening Cash', `Rs. ${data.startingCash.toFixed(2)}`);
+    line('Expected Closing Cash', `Rs. ${data.expectedCash.toFixed(2)}`);
+    if (data.declaredCash !== undefined) {
+      line('Declared Closing Cash', `Rs. ${data.declaredCash.toFixed(2)}`);
+      const diff = data.declaredCash - data.expectedCash;
+      line('Discrepancy', `${diff >= 0 ? '+' : ''}Rs. ${diff.toFixed(2)}`, true);
+    }
+  }
+
   doc.setFontSize(8);
   doc.setFont('helvetica', 'italic');
-  doc.text(`System Generated Report: ${format(new Date(), 'dd/MM/yyyy HH:mm:ss')}`, pageWidth / 2, yPos, { align: 'center' });
-
-  doc.save(`ZReport_${format(new Date(dateString), 'yyyyMMdd')}.pdf`);
+  doc.setTextColor(110, 110, 110);
+  doc.text(`Generated ${format(new Date(), 'dd MMM yyyy HH:mm:ss')} (Asia/Kolkata)`, pageWidth / 2, 282, { align: 'center' });
+  doc.save(`LaDrizzle_ZReport_${data.dateLabel.replace(/[^A-Za-z0-9]/g, '_')}.pdf`);
 }

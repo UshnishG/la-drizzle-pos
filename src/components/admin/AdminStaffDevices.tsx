@@ -1,0 +1,599 @@
+import { useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { supabase } from '@/integrations/supabase/client';
+import { savePairedDevice } from '@/lib/posApi';
+import type { PosDevice, PosSession, StaffMember, StaffRegistrationRequest, TerminalStation } from '@/types/database';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { toast } from 'sonner';
+import { format } from 'date-fns';
+import {
+  Check,
+  Copy,
+  KeyRound,
+  MonitorSmartphone,
+  Plus,
+  ShieldBan,
+  UserCheck,
+  UserPlus,
+  X,
+} from 'lucide-react';
+import { cn } from '@/lib/utils';
+
+export function AdminStaffDevices() {
+  const queryClient = useQueryClient();
+  const [newStaffOpen, setNewStaffOpen] = useState(false);
+  const [fullName, setFullName] = useState('');
+  const [customCode, setCustomCode] = useState('');
+  const [phone, setPhone] = useState('');
+  const [email, setEmail] = useState('');
+  const [section, setSection] = useState('');
+
+  // Device pairing
+  const [pairName, setPairName] = useState('');
+  const [pairStation, setPairStation] = useState<TerminalStation>('staff');
+  const [issuedCred, setIssuedCred] = useState<{ device_id: string; device_token: string; name: string; station: TerminalStation } | null>(null);
+
+  // Admin invitations
+  const [invEmail, setInvEmail] = useState('');
+  const [invName, setInvName] = useState('');
+
+  const { data: admins = [] } = useQuery<Array<{ user_id: string; email: string; full_name: string; created_at: string }>>({
+    queryKey: ['admin-list-admins'],
+    queryFn: async () => {
+      const { data, error } = await supabase.rpc('pos_admin_list_admins');
+      if (error) throw error;
+      return data ?? [];
+    },
+  });
+
+  const { data: adminInvites = [] } = useQuery<Array<{ id: string; email: string; full_name: string | null; status: string; created_at: string }>>({
+    queryKey: ['admin-invitations'],
+    queryFn: async () => {
+      const { data, error } = await supabase.from('admin_invitations').select('*').order('created_at', { ascending: false });
+      if (error) throw error;
+      return data ?? [];
+    },
+  });
+
+  async function handleInviteAdmin(e: React.FormEvent) {
+    e.preventDefault();
+    if (!invEmail.trim()) return;
+    const { error } = await supabase.rpc('pos_admin_invite_admin', {
+      p_email: invEmail.trim().toLowerCase(),
+      p_full_name: invName.trim() || null,
+    });
+    if (error) toast.error(error.message);
+    else {
+      toast.success(`Invited ${invEmail.trim().toLowerCase()} — they can now sign in via Admin Email OTP`);
+      setInvEmail('');
+      setInvName('');
+      queryClient.invalidateQueries({ queryKey: ['admin-invitations'] });
+      queryClient.invalidateQueries({ queryKey: ['admin-list-admins'] });
+    }
+  }
+
+  async function handleRevokeInvite(inviteId: string) {
+    const { error } = await supabase.rpc('pos_admin_revoke_invite', { p_invite_id: inviteId });
+    if (error) toast.error(error.message);
+    else {
+      toast.info('Admin invite revoked');
+      queryClient.invalidateQueries({ queryKey: ['admin-invitations'] });
+    }
+  }
+
+  const { data: staff = [] } = useQuery<StaffMember[]>({
+    queryKey: ['admin-staff'],
+    queryFn: async () => {
+      const { data, error } = await supabase.from('staff_members').select('*').order('staff_code');
+      if (error) throw error;
+      return (data ?? []) as StaffMember[];
+    },
+  });
+
+  const { data: requests = [] } = useQuery<StaffRegistrationRequest[]>({
+    queryKey: ['admin-staff-requests'],
+    queryFn: async () => {
+      const { data, error } = await supabase.from('staff_registration_requests').select('*').order('requested_at', { ascending: false });
+      if (error) throw error;
+      return (data ?? []) as StaffRegistrationRequest[];
+    },
+  });
+
+  const { data: devices = [] } = useQuery<PosDevice[]>({
+    queryKey: ['admin-devices'],
+    queryFn: async () => {
+      const { data, error } = await supabase.from('pos_devices').select('*').order('created_at', { ascending: false });
+      if (error) throw error;
+      return (data ?? []) as PosDevice[];
+    },
+  });
+
+  const { data: sessions = [] } = useQuery<PosSession[]>({
+    queryKey: ['admin-sessions'],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from('pos_sessions')
+        .select('*, staff_members(full_name), pos_devices(name)')
+        .order('started_at', { ascending: false })
+        .limit(50);
+      if (error) throw error;
+      return (data ?? []) as PosSession[];
+    },
+  });
+
+  const { data: loginAttempts = [] } = useQuery({
+    queryKey: ['admin-login-attempts'],
+    queryFn: async () => {
+      const { data } = await supabase
+        .from('staff_login_attempts')
+        .select('*, pos_devices(name), staff_members(staff_code, full_name)')
+        .order('attempted_at', { ascending: false })
+        .limit(50);
+      return data ?? [];
+    },
+  });
+
+  async function handleCreateStaff(e: React.FormEvent) {
+    e.preventDefault();
+    const { data, error } = await supabase.rpc('pos_admin_create_staff', {
+      p_full_name: fullName.trim(),
+      p_staff_code: customCode.trim() || null,
+      p_phone: phone.trim() || null,
+      p_email: email.trim() || null,
+      p_assigned_section: section.trim() || null,
+    });
+    if (error) {
+      toast.error(error.message);
+      return;
+    }
+    toast.success(`Created staff ${(data as StaffMember).full_name} with code ${(data as StaffMember).staff_code}`);
+    setNewStaffOpen(false);
+    setFullName(''); setCustomCode(''); setPhone(''); setEmail(''); setSection('');
+    queryClient.invalidateQueries({ queryKey: ['admin-staff'] });
+  }
+
+  async function handleToggleStaff(member: StaffMember) {
+    const nextStatus = member.status === 'active' ? 'inactive' : 'active';
+    const { error } = await supabase.rpc('pos_admin_update_staff', {
+      p_staff_id: member.id,
+      p_status: nextStatus,
+    });
+    if (error) {
+      toast.error(error.message);
+      return;
+    }
+    toast.success(
+      nextStatus === 'inactive'
+        ? `${member.staff_code} deactivated & active sessions revoked`
+        : `${member.staff_code} reactivated`
+    );
+    queryClient.invalidateQueries({ queryKey: ['admin-staff'] });
+    queryClient.invalidateQueries({ queryKey: ['admin-sessions'] });
+  }
+
+  async function handleChangeCode(member: StaffMember) {
+    const next = window.prompt(`Enter new unique code for ${member.full_name} (current: ${member.staff_code})`, member.staff_code);
+    if (!next || next.trim().toUpperCase() === member.staff_code) return;
+    const { error } = await supabase.rpc('pos_admin_update_staff', {
+      p_staff_id: member.id,
+      p_staff_code: next.trim().toUpperCase(),
+    });
+    if (error) {
+      toast.error(error.message);
+      return;
+    }
+    toast.success(`Updated code to ${next.trim().toUpperCase()} (previous sessions revoked)`);
+    queryClient.invalidateQueries({ queryKey: ['admin-staff'] });
+    queryClient.invalidateQueries({ queryKey: ['admin-sessions'] });
+  }
+
+  async function handleApproveRequest(req: StaffRegistrationRequest) {
+    const code = window.prompt(`Optional custom code for ${req.full_name} (leave blank for auto code like S01)`, '');
+    if (code === null) return;
+    const { data, error } = await supabase.rpc('pos_approve_staff_request', {
+      p_request_id: req.id,
+      p_custom_code: code.trim() || null,
+      p_assigned_section: null,
+      p_notes: null,
+    });
+    if (error) {
+      toast.error(error.message);
+      return;
+    }
+    toast.success(`Approved ${req.full_name} as ${(data as StaffMember).staff_code}`);
+    queryClient.invalidateQueries({ queryKey: ['admin-staff-requests'] });
+    queryClient.invalidateQueries({ queryKey: ['admin-staff'] });
+  }
+
+  async function handleRejectRequest(req: StaffRegistrationRequest) {
+    const { error } = await supabase.rpc('pos_reject_staff_request', { p_request_id: req.id, p_notes: 'Rejected by Admin' });
+    if (error) toast.error(error.message);
+    else {
+      toast.info(`Rejected request from ${req.full_name}`);
+      queryClient.invalidateQueries({ queryKey: ['admin-staff-requests'] });
+    }
+  }
+
+  async function handlePairDevice(e: React.FormEvent) {
+    e.preventDefault();
+    if (!pairName.trim()) {
+      toast.error('Enter a device name');
+      return;
+    }
+    const { data, error } = await supabase.rpc('pos_pair_device', {
+      p_name: pairName.trim(),
+      p_station: pairStation,
+    });
+    if (error) {
+      toast.error(error.message);
+      return;
+    }
+    const res = data as { device_id: string; device_token: string };
+    setIssuedCred({ ...res, name: pairName.trim(), station: pairStation });
+    setPairName('');
+    toast.success('Device paired! Copy the one-time token now.');
+    queryClient.invalidateQueries({ queryKey: ['admin-devices'] });
+  }
+
+  async function handleToggleDevice(dev: PosDevice) {
+    const { error } = await supabase.rpc('pos_admin_set_device_active', {
+      p_device_id: dev.id,
+      p_is_active: !dev.is_active,
+    });
+    if (error) toast.error(error.message);
+    else {
+      toast.success(dev.is_active ? `${dev.name} suspended & sessions revoked` : `${dev.name} reactivated`);
+      queryClient.invalidateQueries({ queryKey: ['admin-devices'] });
+      queryClient.invalidateQueries({ queryKey: ['admin-sessions'] });
+    }
+  }
+
+  async function handleRevokeSession(sessionId: string) {
+    const { error } = await supabase.rpc('pos_admin_revoke_session', { p_session_id: sessionId });
+    if (error) toast.error(error.message);
+    else {
+      toast.success('Session revoked immediately');
+      queryClient.invalidateQueries({ queryKey: ['admin-sessions'] });
+    }
+  }
+
+  const pendingReqCount = requests.filter((r) => r.status === 'pending').length;
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 className="font-display text-2xl sm:text-3xl font-semibold">Staff &amp; Authorized Devices</h2>
+          <p className="text-xs text-muted-foreground mt-0.5">
+            Only Admin and Staff exist as user roles. Staff sign in with code only on paired devices. Kitchen &amp; Bar are paired display stations.
+          </p>
+        </div>
+        <Button onClick={() => setNewStaffOpen(true)} className="gap-1.5">
+          <UserPlus className="h-4 w-4" /> Add Staff
+        </Button>
+      </div>
+
+      <Tabs defaultValue="staff" className="space-y-4">
+        <TabsList className="bg-secondary/70 p-1 flex-wrap h-auto">
+          <TabsTrigger value="staff">Staff ({staff.length})</TabsTrigger>
+          <TabsTrigger value="requests">Requests ({pendingReqCount} pending)</TabsTrigger>
+          <TabsTrigger value="devices">Paired Devices ({devices.length})</TabsTrigger>
+          <TabsTrigger value="admins">Admins &amp; Invites ({admins.length})</TabsTrigger>
+          <TabsTrigger value="sessions">Sessions &amp; Logs</TabsTrigger>
+        </TabsList>
+
+        {/* STAFF LIST */}
+        <TabsContent value="staff" className="mt-0">
+          <div className="pos-surface overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead className="border-b bg-muted/40 text-xs uppercase tracking-wider text-muted-foreground">
+                <tr>
+                  <th className="px-4 py-3 text-left">Code</th>
+                  <th className="px-4 py-3 text-left">Name</th>
+                  <th className="px-4 py-3 text-left">Contact</th>
+                  <th className="px-4 py-3 text-left">Section</th>
+                  <th className="px-4 py-3 text-left">Status</th>
+                  <th className="px-4 py-3 text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y">
+                {staff.map((m) => (
+                  <tr key={m.id} className="hover:bg-muted/20">
+                    <td className="px-4 py-3 font-mono-num font-bold text-primary">{m.staff_code}</td>
+                    <td className="px-4 py-3 font-medium">{m.full_name}</td>
+                    <td className="px-4 py-3 text-xs text-muted-foreground">{m.phone || m.email || '—'}</td>
+                    <td className="px-4 py-3 text-xs">{m.assigned_section || 'Any'}</td>
+                    <td className="px-4 py-3">
+                      <span className={cn('rounded-full px-2 py-0.5 text-[10px] font-bold uppercase', m.status === 'active' ? 'bg-emerald-500/15 text-emerald-800' : 'bg-destructive/15 text-destructive')}>
+                        {m.status}
+                      </span>
+                    </td>
+                    <td className="px-4 py-3 text-right space-x-1 whitespace-nowrap">
+                      <Button size="sm" variant="outline" className="h-7 text-xs" onClick={() => handleChangeCode(m)}>
+                        Change Code
+                      </Button>
+                      <Button size="sm" variant={m.status === 'active' ? 'ghost' : 'default'} className="h-7 text-xs" onClick={() => handleToggleStaff(m)}>
+                        {m.status === 'active' ? 'Deactivate' : 'Activate'}
+                      </Button>
+                    </td>
+                  </tr>
+                ))}
+                {staff.length === 0 && (
+                  <tr><td colSpan={6} className="p-8 text-center text-muted-foreground">No staff records yet. Click “Add Staff” to issue S01.</td></tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+        </TabsContent>
+
+        {/* PENDING REQUESTS */}
+        <TabsContent value="requests" className="mt-0 space-y-3">
+          {requests.length === 0 ? (
+            <div className="pos-surface p-10 text-center text-sm text-muted-foreground">No registration requests yet.</div>
+          ) : (
+            requests.map((r) => (
+              <div key={r.id} className="pos-surface p-4 flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <div className="font-semibold flex items-center gap-2">
+                    <UserCheck className="h-4 w-4 text-primary" /> {r.full_name}
+                    <span className={cn('rounded-full px-2 py-0.5 text-[10px] font-bold uppercase', r.status === 'pending' ? 'bg-amber-500/15 text-amber-800' : r.status === 'approved' ? 'bg-emerald-500/15 text-emerald-800' : 'bg-destructive/15 text-destructive')}>
+                      {r.status}
+                    </span>
+                  </div>
+                  <div className="text-xs text-muted-foreground mt-0.5">
+                    {r.phone || r.email || 'No contact'} · Requested {format(new Date(r.requested_at), 'dd MMM, HH:mm')}
+                    {r.notes && ` · ${r.notes}`}
+                  </div>
+                </div>
+                {r.status === 'pending' && (
+                  <div className="flex gap-2">
+                    <Button size="sm" className="gap-1" onClick={() => handleApproveRequest(r)}>
+                      <Check className="h-3.5 w-3.5" /> Approve
+                    </Button>
+                    <Button size="sm" variant="outline" className="gap-1 text-destructive" onClick={() => handleRejectRequest(r)}>
+                      <X className="h-3.5 w-3.5" /> Reject
+                    </Button>
+                  </div>
+                )}
+              </div>
+            ))
+          )}
+        </TabsContent>
+
+        {/* PAIRED DEVICES */}
+        <TabsContent value="devices" className="mt-0 space-y-4">
+          <form onSubmit={handlePairDevice} className="pos-surface p-4 flex flex-wrap items-end gap-3">
+            <div className="flex-1 min-w-[180px] space-y-1">
+              <Label className="text-xs">New Terminal Name</Label>
+              <Input value={pairName} onChange={(e) => setPairName(e.target.value)} placeholder="e.g. Dining Tablet 1 / Kitchen Screen" />
+            </div>
+            <div className="w-48 space-y-1">
+              <Label className="text-xs">Station Type</Label>
+              <Select value={pairStation} onValueChange={(v) => setPairStation(v as TerminalStation)}>
+                <SelectTrigger><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="staff">Staff POS (Code Login)</SelectItem>
+                  <SelectItem value="kitchen">Kitchen Display (KOT)</SelectItem>
+                  <SelectItem value="bar">Bar Display (BOT)</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+            <Button type="submit" className="gap-1.5"><KeyRound className="h-4 w-4" /> Pair Device</Button>
+          </form>
+
+          {issuedCred && (
+            <div className="rounded-xl border-2 border-amber-500/50 bg-amber-50 p-4 space-y-3 text-xs">
+              <div className="font-semibold text-amber-950 text-sm">
+                One-Time Pairing Credentials for “{issuedCred.name}” ({issuedCred.station.toUpperCase()})
+              </div>
+              <p className="text-amber-900">
+                Copy and store these on the authorized terminal device. The token is stored only as a SHA-256 digest and cannot be viewed again.
+              </p>
+              <div className="grid sm:grid-cols-2 gap-2">
+                <div className="rounded-lg bg-white border p-2 flex items-center justify-between gap-2">
+                  <div className="truncate font-mono">{issuedCred.device_id}</div>
+                  <Button size="icon" variant="ghost" className="h-7 w-7 shrink-0" onClick={() => { navigator.clipboard.writeText(issuedCred.device_id); toast.success('Device ID copied'); }}>
+                    <Copy className="h-3.5 w-3.5" />
+                  </Button>
+                </div>
+                <div className="rounded-lg bg-white border p-2 flex items-center justify-between gap-2">
+                  <div className="truncate font-mono">{issuedCred.device_token}</div>
+                  <Button size="icon" variant="ghost" className="h-7 w-7 shrink-0" onClick={() => { navigator.clipboard.writeText(issuedCred.device_token); toast.success('Device Token copied'); }}>
+                    <Copy className="h-3.5 w-3.5" />
+                  </Button>
+                </div>
+              </div>
+              <div className="flex gap-2">
+                <Button
+                  size="sm"
+                  onClick={() => {
+                    savePairedDevice({
+                      device_id: issuedCred.device_id,
+                      device_token: issuedCred.device_token,
+                      device_name: issuedCred.name,
+                      station: issuedCred.station,
+                      paired_at: new Date().toISOString(),
+                    });
+                    toast.success('This browser is now paired!');
+                  }}
+                >
+                  Pair This Browser Directly
+                </Button>
+                <Button size="sm" variant="outline" onClick={() => setIssuedCred(null)}>Dismiss</Button>
+              </div>
+            </div>
+          )}
+
+          <div className="pos-surface overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead className="border-b bg-muted/40 text-xs uppercase tracking-wider text-muted-foreground">
+                <tr>
+                  <th className="px-4 py-3 text-left">Device</th>
+                  <th className="px-4 py-3 text-left">Station</th>
+                  <th className="px-4 py-3 text-left">Last Seen</th>
+                  <th className="px-4 py-3 text-left">Status</th>
+                  <th className="px-4 py-3 text-right">Action</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y">
+                {devices.map((d) => (
+                  <tr key={d.id}>
+                    <td className="px-4 py-3 font-medium flex items-center gap-2">
+                      <MonitorSmartphone className="h-4 w-4 text-primary" /> {d.name}
+                    </td>
+                    <td className="px-4 py-3 uppercase text-xs font-semibold">{d.station}</td>
+                    <td className="px-4 py-3 text-xs text-muted-foreground">
+                      {d.last_seen_at ? format(new Date(d.last_seen_at), 'dd MMM, HH:mm') : 'Never'}
+                    </td>
+                    <td className="px-4 py-3">
+                      <span className={cn('rounded-full px-2 py-0.5 text-[10px] font-bold uppercase', d.is_active ? 'bg-emerald-500/15 text-emerald-800' : 'bg-destructive/15 text-destructive')}>
+                        {d.is_active ? 'Active' : 'Suspended'}
+                      </span>
+                    </td>
+                    <td className="px-4 py-3 text-right">
+                      <Button size="sm" variant="outline" className="h-7 text-xs" onClick={() => handleToggleDevice(d)}>
+                        {d.is_active ? 'Suspend' : 'Restore'}
+                      </Button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </TabsContent>
+
+        {/* ADMINS & INVITES */}
+        <TabsContent value="admins" className="mt-0 space-y-4">
+          <form onSubmit={handleInviteAdmin} className="pos-surface p-4 flex flex-wrap items-end gap-3">
+            <div className="flex-1 min-w-[200px] space-y-1">
+              <Label className="text-xs">Invite New Admin Email *</Label>
+              <Input type="email" required value={invEmail} onChange={(e) => setInvEmail(e.target.value)} placeholder="coowner@ladrizzle.com" />
+            </div>
+            <div className="flex-1 min-w-[160px] space-y-1">
+              <Label className="text-xs">Full Name (optional)</Label>
+              <Input value={invName} onChange={(e) => setInvName(e.target.value)} placeholder="e.g. Co-Owner" />
+            </div>
+            <Button type="submit" className="gap-1.5"><UserPlus className="h-4 w-4" /> Invite Admin</Button>
+          </form>
+
+          <div className="grid lg:grid-cols-2 gap-4">
+            <div className="pos-surface p-4 space-y-2.5">
+              <h3 className="font-display text-lg font-semibold">Active Administrators ({admins.length})</h3>
+              {admins.map((a) => (
+                <div key={a.user_id} className="flex items-center justify-between rounded-lg border p-3 text-xs">
+                  <div>
+                    <div className="font-semibold text-sm">{a.email}</div>
+                    <div className="text-muted-foreground">{a.full_name || 'Owner'} · Added {format(new Date(a.created_at), 'dd MMM yyyy')}</div>
+                  </div>
+                  <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-bold uppercase text-emerald-800">Admin</span>
+                </div>
+              ))}
+            </div>
+
+            <div className="pos-surface p-4 space-y-2.5">
+              <h3 className="font-display text-lg font-semibold">Admin Invitations ({adminInvites.length})</h3>
+              {adminInvites.length === 0 ? (
+                <p className="text-xs text-muted-foreground py-4">No invitations sent yet. Invited emails can register via Admin Email OTP on /login.</p>
+              ) : (
+                adminInvites.map((inv) => (
+                  <div key={inv.id} className="flex items-center justify-between rounded-lg border p-3 text-xs gap-2">
+                    <div className="min-w-0">
+                      <div className="font-semibold truncate">{inv.email}</div>
+                      <div className="text-muted-foreground">{inv.full_name || 'Pending Admin'} · {format(new Date(inv.created_at), 'dd MMM HH:mm')}</div>
+                    </div>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <span className={cn('rounded-full px-2 py-0.5 text-[10px] font-bold uppercase', inv.status === 'pending' ? 'bg-amber-500/15 text-amber-800' : inv.status === 'accepted' ? 'bg-emerald-500/15 text-emerald-800' : 'bg-destructive/15 text-destructive')}>
+                        {inv.status}
+                      </span>
+                      {inv.status === 'pending' && (
+                        <Button size="sm" variant="ghost" className="h-7 text-xs text-destructive" onClick={() => handleRevokeInvite(inv.id)}>
+                          Revoke
+                        </Button>
+                      )}
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+        </TabsContent>
+
+        {/* SESSIONS & LOGIN ATTEMPTS */}
+        <TabsContent value="sessions" className="mt-0 grid lg:grid-cols-2 gap-4">
+          <div className="pos-surface p-4 space-y-3">
+            <h3 className="font-display text-lg font-semibold">Terminal Sessions</h3>
+            <div className="space-y-2 max-h-[420px] overflow-y-auto custom-scrollbar">
+              {sessions.map((s) => {
+                const active = !s.ended_at && new Date(s.expires_at).getTime() > Date.now();
+                return (
+                  <div key={s.id} className="flex items-center justify-between gap-2 rounded-lg border p-2.5 text-xs">
+                    <div>
+                      <div className="font-semibold">
+                        {s.staff_code_snapshot ? `${s.staff_code_snapshot} (${s.staff_members?.full_name || 'Staff'})` : `${s.station.toUpperCase()} TERMINAL`}
+                      </div>
+                      <div className="text-muted-foreground">
+                        {s.pos_devices?.name} · {format(new Date(s.started_at), 'dd MMM, HH:mm')}
+                      </div>
+                    </div>
+                    {active ? (
+                      <Button size="sm" variant="destructive" className="h-7 text-xs gap-1" onClick={() => handleRevokeSession(s.id)}>
+                        <ShieldBan className="h-3 w-3" /> Revoke
+                      </Button>
+                    ) : (
+                      <span className="text-[10px] uppercase text-muted-foreground font-semibold">Ended</span>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="pos-surface p-4 space-y-3">
+            <h3 className="font-display text-lg font-semibold">Recent Sign-In Attempts</h3>
+            <div className="space-y-2 max-h-[420px] overflow-y-auto custom-scrollbar">
+              {loginAttempts.map((a: { id: string; success: boolean; reason: string | null; attempted_code: string | null; attempted_at: string; staff_members?: { staff_code: string } | null; pos_devices?: { name: string } | null }) => (
+                <div key={a.id} className="flex items-center justify-between gap-2 rounded-lg border p-2.5 text-xs">
+                  <div>
+                    <div className="font-semibold flex items-center gap-1.5">
+                      <span className={cn('h-2 w-2 rounded-full', a.success ? 'bg-emerald-600' : 'bg-red-600')} />
+                      {a.staff_members?.staff_code || a.attempted_code || 'Station'}
+                    </div>
+                    <div className="text-muted-foreground">{a.pos_devices?.name || 'Unpaired'} {a.reason ? `· ${a.reason}` : ''}</div>
+                  </div>
+                  <span className="font-mono-num text-[11px] text-muted-foreground shrink-0">
+                    {format(new Date(a.attempted_at), 'dd MMM HH:mm')}
+                  </span>
+                </div>
+              ))}
+            </div>
+          </div>
+        </TabsContent>
+      </Tabs>
+
+      {/* Add Staff Dialog */}
+      <Dialog open={newStaffOpen} onOpenChange={setNewStaffOpen}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle className="font-display">Add Staff Member</DialogTitle>
+            <DialogDescription>Leave code blank for auto-generation (S01, S02…).</DialogDescription>
+          </DialogHeader>
+          <form onSubmit={handleCreateStaff} className="space-y-3 pt-2">
+            <div><Label className="text-xs">Full Name *</Label><Input required value={fullName} onChange={(e) => setFullName(e.target.value)} /></div>
+            <div><Label className="text-xs">Custom Code (optional)</Label><Input value={customCode} onChange={(e) => setCustomCode(e.target.value.toUpperCase())} placeholder="e.g. S01 or BAR01" className="font-mono uppercase" /></div>
+            <div className="grid grid-cols-2 gap-2">
+              <div><Label className="text-xs">Phone</Label><Input value={phone} onChange={(e) => setPhone(e.target.value)} /></div>
+              <div><Label className="text-xs">Section</Label><Input value={section} onChange={(e) => setSection(e.target.value)} placeholder="Main Dining" /></div>
+            </div>
+            <div><Label className="text-xs">Email (optional)</Label><Input type="email" value={email} onChange={(e) => setEmail(e.target.value)} /></div>
+            <Button type="submit" className="w-full gap-1.5"><Plus className="h-4 w-4" /> Create Staff Account</Button>
+          </form>
+        </DialogContent>
+      </Dialog>
+    </div>
+  );
+}

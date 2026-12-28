@@ -1,0 +1,800 @@
+[
+ [
+  "Vennila",
+  "Milk Shake & Ice Cream",
+  7500,
+  "kitchen"
+ ],
+ [
+  "Strawberry",
+  "Milk Shake & Ice Cream",
+  7500,
+  "kitchen"
+ ],
+ [
+  "Chocolate",
+  "Milk Shake & Ice Cream",
+  8000,
+  "kitchen"
+ ],
+ [
+  "Butter Scotch",
+  "Milk Shake & Ice Cream",
+  8000,
+  "kitchen"
+ ],
+ [
+  "Pista",
+  "Milk Shake & Ice Cream",
+  8000,
+  "kitchen"
+ ],
+ [
+  "Spanish Delite",
+  "Milk Shake & Ice Cream",
+  8000,
+  "kitchen"
+ ],
+ [
+  "Black Current",
+  "Milk Shake & Ice Cream",
+  8000,
+  "kitchen"
+ ],
+ [
+  "Cherry",
+  "Milk Shake & Ice Cream",
+  8000,
+  "kitchen"
+ ],
+ [
+  "Cashew",
+  "Milk Shake & Ice Cream",
+  9000,
+  "kitchen"
+ ],
+ [
+  "Fig Fruit",
+  "Milk Shake & Ice Cream",
+  10000,
+  "kitchen"
+ ],
+ [
+  "Kashmir",
+  "Milk Shake & Ice Cream",
+  8500,
+  "kitchen"
+ ],
+ [
+  "Oman",
+  "Milk Shake & Ice Cream",
+  8000,
+  "kitchen"
+ ],
+ [
+  "Saudi",
+  "Milk Shake & Ice Cream",
+  8000,
+  "kitchen"
+ ],
+ [
+  "Thamam",
+  "Milk Shake & Ice Cream",
+  8000,
+  "kitchen"
+ ],
+ [
+  "Mango Shake",
+  "Milk Shake & Ice Cream",
+  8000,
+  "kitchen"
+ ],
+ [
+  "Papaya",
+  "Milk Shake & Ice Cream",
+  8000,
+  "kitchen"
+ ],
+ [
+  "Pipeapple",
+  "Milk Shake & Ice Cream",
+  9000,
+  "kitchen"
+ ],
+ [
+  "Chikku",
+  "Milk Shake & Ice Cream",
+  8000,
+  "kitchen"
+ ],
+ [
+  "Aanar",
+  "Milk Shake & Ice Cream",
+  8000,
+  "kitchen"
+ ],
+ [
+  "Tender Cocount",
+  "Milk Shake & Ice Cream",
+  8000,
+  "kitchen"
+ ],
+ [
+  "Semam",
+  "Milk Shake & Ice Cream",
+  8000,
+  "kitchen"
+ ],
+ [
+  "Badam Shake",
+  "Milk Shake & Ice Cream",
+  10000,
+  "kitchen"
+ ],
+ [
+  "Oreo Shake",
+  "Milk Shake & Ice Cream",
+  8000,
+  "kitchen"
+ ],
+ [
+  "Cara Milk Nuts",
+  "Milk Shake & Ice Cream",
+  8000,
+  "kitchen"
+ ],
+ [
+  "Til Tak",
+  "Milk Shake & Ice Cream",
+  8000,
+  "kitchen"
+ ],
+ [
+  "Royal Falooda",
+  "Falooda",
+  15000,
+  "kitchen"
+ ],
+ [
+  "Pista Falooda",
+  "Falooda",
+  16000,
+  "kitchen"
+ ],
+ [
+  "Butter Falooda",
+  "Falooda",
+  17000,
+  "kitchen"
+ ],
+ [
+  "MGS Special Falooda",
+  "Falooda",
+  21000,
+  "kitchen"
+ ],
+ [
+  "Fresh Limes",
+  "Fresh Limes",
+  2000,
+  "bar"
+ ],
+ [
+  "Ginger Limes",
+  "Fresh Limes",
+  2000,
+  "bar"
+ ],
+ [
+  "Mint Limes",
+  "Fresh Limes",
+  3500,
+  "bar"
+ ],
+ [
+  "Soda Limes",
+  "Fresh Limes",
+  2500,
+  "bar"
+ ],
+ [
+  "Grapes Limes",
+  "Fresh Limes",
+  3000,
+  "bar"
+ ],
+ [
+  "Curry leaves Limes",
+  "Fresh Limes",
+  3500,
+  "bar"
+ ],
+ [
+  "Fruits Salad Pudding",
+  "Fruits Salad",
+  10000,
+  "kitchen"
+ ],
+ [
+  "Dry Fruits Salad",
+  "Fruits Salad",
+  8000,
+  "kitchen"
+ ],
+ [
+  "Mutton Chops",
+  "Mutton",
+  19000,
+  "kitchen"
+ ],
+ [
+  "Mutton Chukka",
+  "Mutton",
+  13000,
+  "kitchen"
+ ],
+ [
+  "Mutton Fry",
+  "Mutton",
+  12000,
+  "kitchen"
+ ],
+ [
+  "Mutton boti Fry",
+  "Mutton",
+  8000,
+  "kitchen"
+ ],
+ [
+  "Fish Fry",
+  "Fish",
+  10000,
+  "kitchen"
+ ],
+ [
+  "Fish Curry",
+  "Fish",
+  10000,
+  "kitchen"
+ ],
+ [
+  "Fish 65",
+  "Fish",
+  10000,
+  "kitchen"
+ ],
+ [
+  "Fish Masala",
+  "Fish",
+  12000,
+  "kitchen"
+ ],
+ [
+  "Chilli Fish",
+  "Fish",
+  13000,
+  "kitchen"
+ ],
+ [
+  "Prawns Fry",
+  "Fish",
+  17000,
+  "kitchen"
+ ],
+ [
+  "prawns Masala",
+  "Fish",
+  18000,
+  "kitchen"
+ ],
+ [
+  "prawns Curry",
+  "Fish",
+  18000,
+  "kitchen"
+ ],
+ [
+  "chilli Prawns",
+  "Fish",
+  18000,
+  "kitchen"
+ ],
+ [
+  "Parotta",
+  "Dinner",
+  1500,
+  "kitchen"
+ ],
+ [
+  "Veechu Parotta",
+  "Dinner",
+  2500,
+  "kitchen"
+ ],
+ [
+  "Open Veechu Parotta",
+  "Dinner",
+  2500,
+  "kitchen"
+ ],
+ [
+  "Veechu Egg Parotta",
+  "Dinner",
+  7000,
+  "kitchen"
+ ],
+ [
+  "Piece Parotta",
+  "Dinner",
+  2500,
+  "kitchen"
+ ],
+ [
+  "Kothu Parotta",
+  "Dinner",
+  7000,
+  "kitchen"
+ ],
+ [
+  "Mutton Kaima Parotta",
+  "Dinner",
+  18000,
+  "kitchen"
+ ],
+ [
+  "Chicken Kaima Parotta",
+  "Dinner",
+  17000,
+  "kitchen"
+ ],
+ [
+  "Mutton Murtabak Parotta",
+  "Dinner",
+  18000,
+  "kitchen"
+ ],
+ [
+  "Chicken Murtabak Parotta",
+  "Dinner",
+  17000,
+  "kitchen"
+ ],
+ [
+  "Oil Parotta",
+  "Dinner",
+  2500,
+  "kitchen"
+ ],
+ [
+  "Without Oil Parotta",
+  "Dinner",
+  2000,
+  "kitchen"
+ ],
+ [
+  "Panchu Parotta",
+  "Dinner",
+  2500,
+  "kitchen"
+ ],
+ [
+  "Sweet Parotta",
+  "Dinner",
+  3000,
+  "kitchen"
+ ],
+ [
+  "Banana Leaf Mutton Parotta",
+  "Dinner",
+  21000,
+  "kitchen"
+ ],
+ [
+  "Banana Leaf Chicken Parotta",
+  "Dinner",
+  17000,
+  "kitchen"
+ ],
+ [
+  "Chappathi",
+  "Dinner",
+  4000,
+  "kitchen"
+ ],
+ [
+  "Chicken Dum Parotta",
+  "Dinner",
+  30000,
+  "kitchen"
+ ],
+ [
+  "Mushroom Dosa",
+  "Dinner",
+  12000,
+  "kitchen"
+ ],
+ [
+  "Chicken Dosa",
+  "Dinner",
+  13000,
+  "kitchen"
+ ],
+ [
+  "Mutton Dosa",
+  "Dinner",
+  16000,
+  "kitchen"
+ ],
+ [
+  "Idlyappam / Paya",
+  "Dinner",
+  8000,
+  "kitchen"
+ ],
+ [
+  "Appam / Chicken Gravy",
+  "Dinner",
+  13500,
+  "kitchen"
+ ],
+ [
+  "Veg Manchuriyan",
+  "Chinese",
+  10000,
+  "kitchen"
+ ],
+ [
+  "Gobi Manchuriyan",
+  "Chinese",
+  9000,
+  "kitchen"
+ ],
+ [
+  "Chilli Gobi Manchuriyan",
+  "Chinese",
+  9000,
+  "kitchen"
+ ],
+ [
+  "mushroom Gravy",
+  "Chinese",
+  12000,
+  "kitchen"
+ ],
+ [
+  "Mushroom Manchurian",
+  "Chinese",
+  12000,
+  "kitchen"
+ ],
+ [
+  "Crispy Veg",
+  "Chinese",
+  12000,
+  "kitchen"
+ ],
+ [
+  "Szechwan Chicken",
+  "Chinese",
+  15000,
+  "kitchen"
+ ],
+ [
+  "Chilli Chicken",
+  "Chinese",
+  12000,
+  "kitchen"
+ ],
+ [
+  "Ginger Chicken",
+  "Chinese",
+  14000,
+  "kitchen"
+ ],
+ [
+  "Dragon Chicken",
+  "Chinese",
+  15000,
+  "kitchen"
+ ],
+ [
+  "Shawarma Roll",
+  "Chinese",
+  8000,
+  "kitchen"
+ ],
+ [
+  "Shawarma Plate",
+  "Chinese",
+  11000,
+  "kitchen"
+ ],
+ [
+  "Veg Fried Rice",
+  "Fried Rice",
+  8000,
+  "kitchen"
+ ],
+ [
+  "Egg Fried Rice",
+  "Fried Rice",
+  9000,
+  "kitchen"
+ ],
+ [
+  "Chicken Fried Rice",
+  "Fried Rice",
+  12000,
+  "kitchen"
+ ],
+ [
+  "Mushroom Fried Rice",
+  "Fried Rice",
+  10000,
+  "kitchen"
+ ],
+ [
+  "Panner Fried Rice",
+  "Fried Rice",
+  11000,
+  "kitchen"
+ ],
+ [
+  "Mixed Fried Rice",
+  "Fried Rice",
+  14000,
+  "kitchen"
+ ],
+ [
+  "Schezwan Chicken Fried Rice",
+  "Fried Rice",
+  14000,
+  "kitchen"
+ ],
+ [
+  "schezwan Veg Fried Rice",
+  "Fried Rice",
+  10000,
+  "kitchen"
+ ],
+ [
+  "Taiwanese Chicken Fried Rice",
+  "Fried Rice",
+  13000,
+  "kitchen"
+ ],
+ [
+  "Taiwanese Veg Fried Rice",
+  "Fried Rice",
+  11000,
+  "kitchen"
+ ],
+ [
+  "Chicken Noodles",
+  "Noodles",
+  11000,
+  "kitchen"
+ ],
+ [
+  "Veg Noodles",
+  "Noodles",
+  8000,
+  "kitchen"
+ ],
+ [
+  "Egg Noodles",
+  "Noodles",
+  9000,
+  "kitchen"
+ ],
+ [
+  "Mixed Noodles",
+  "Noodles",
+  13000,
+  "kitchen"
+ ],
+ [
+  "Schezwan Chicken Noodles",
+  "Noodles",
+  14000,
+  "kitchen"
+ ],
+ [
+  "Schezwan Veg Noodles",
+  "Noodles",
+  11000,
+  "kitchen"
+ ],
+ [
+  "Taiwanese Chicken Noodles",
+  "Noodles",
+  14000,
+  "kitchen"
+ ],
+ [
+  "Taiwanese Veg Noodles",
+  "Noodles",
+  10000,
+  "kitchen"
+ ],
+ [
+  "Domestic Gin",
+  "Gin",
+  20000,
+  "bar"
+ ],
+ [
+  "Gordon",
+  "Gin",
+  32500,
+  "bar"
+ ],
+ [
+  "Beefeater",
+  "Gin",
+  32500,
+  "bar"
+ ],
+ [
+  "Bombay Sapphire",
+  "Gin",
+  37500,
+  "bar"
+ ],
+ [
+  "Tanqueray",
+  "Gin",
+  37500,
+  "bar"
+ ],
+ [
+  "Hapusa",
+  "Gin",
+  40000,
+  "bar"
+ ],
+ [
+  "Jodhpur London Dry",
+  "Gin",
+  60000,
+  "bar"
+ ],
+ [
+  "Roku",
+  "Gin",
+  70000,
+  "bar"
+ ],
+ [
+  "Tanqueray No.10",
+  "Gin",
+  70000,
+  "bar"
+ ],
+ [
+  "Monkey 47",
+  "Gin",
+  80000,
+  "bar"
+ ],
+ [
+  "Hendricks",
+  "Gin",
+  70000,
+  "bar"
+ ],
+ [
+  "Cobalto",
+  "Gin",
+  70000,
+  "bar"
+ ],
+ [
+  "Old Monk",
+  "Rum",
+  20000,
+  "bar"
+ ],
+ [
+  "Captain Morgan",
+  "Rum",
+  20000,
+  "bar"
+ ],
+ [
+  "Black by Bacardi",
+  "Rum",
+  20000,
+  "bar"
+ ],
+ [
+  "Bacardi Carta",
+  "Rum",
+  20000,
+  "bar"
+ ],
+ [
+  "Bacardi Limon",
+  "Rum",
+  22500,
+  "bar"
+ ],
+ [
+  "Bacardi Cuatro 4 Yrs",
+  "Rum",
+  32500,
+  "bar"
+ ],
+ [
+  "Bacardi Ocho 8 Yrs",
+  "Rum",
+  45000,
+  "bar"
+ ],
+ [
+  "Oaksmith Gold",
+  "Blended Scotch Whisky",
+  20000,
+  "bar"
+ ],
+ [
+  "100 Pipers",
+  "Blended Scotch Whisky",
+  27500,
+  "bar"
+ ],
+ [
+  "Black Dog",
+  "Blended Scotch Whisky",
+  27500,
+  "bar"
+ ],
+ [
+  "Black & White",
+  "Blended Scotch Whisky",
+  27500,
+  "bar"
+ ],
+ [
+  "Vat 69",
+  "Blended Scotch Whisky",
+  27500,
+  "bar"
+ ],
+ [
+  "Dewar's White Label",
+  "Blended Scotch Whisky",
+  27500,
+  "bar"
+ ],
+ [
+  "Teachers Highland",
+  "Blended Scotch Whisky",
+  32500,
+  "bar"
+ ],
+ [
+  "100 Pipers 12 Yrs",
+  "Blended Scotch Whisky",
+  32500,
+  "bar"
+ ],
+ [
+  "Black Dog Tr Gold",
+  "Blended Scotch Whisky",
+  32500,
+  "bar"
+ ],
+ [
+  "Teachers 50",
+  "Blended Scotch Whisky",
+  37500,
+  "bar"
+ ],
+ [
+  "Teachers 12 Years",
+  "Blended Scotch Whisky",
+  37500,
+  "bar"
+ ]
+]

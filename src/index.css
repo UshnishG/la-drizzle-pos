@@ -1,4 +1,4 @@
-@import url('https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,100..1000;1,9..40,100..1000&family=Playfair+Display:wght@400;600;700&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400..700;1,9..40,400..700&family=JetBrains+Mono:wght@500;700&family=Playfair+Display:ital,wght@0,500;0,600;0,700;1,500&display=swap');
 
 @tailwind base;
 @tailwind components;
@@ -6,75 +6,69 @@
 
 @layer base {
   :root {
-    --background: 220 20% 97%;
-    --foreground: 220 25% 10%;
-    --card: 0 0% 100%;
-    --card-foreground: 220 25% 10%;
+    /* La Drizzle signature palette: warm ivory, charcoal, dark forest green, restrained aged amber */
+    --background: 38 38% 97%;          /* Warm Ivory #FAF7F2 */
+    --foreground: 150 14% 12%;         /* Deep Espresso Charcoal */
+    --card: 0 0% 100%;                 /* Crisp Alabaster */
+    --card-foreground: 150 14% 12%;
     --popover: 0 0% 100%;
-    --popover-foreground: 220 25% 10%;
-    --primary: 25 95% 53%;
-    --primary-foreground: 0 0% 100%;
-    --secondary: 220 15% 92%;
-    --secondary-foreground: 220 25% 15%;
-    --muted: 220 15% 94%;
-    --muted-foreground: 220 10% 45%;
-    --accent: 25 90% 48%;
+    --popover-foreground: 150 14% 12%;
+    --primary: 161 48% 20%;            /* Botanical Dark Forest Green #1B4D3E */
+    --primary-foreground: 38 40% 97%;
+    --secondary: 37 26% 92%;           /* Soft Parchment */
+    --secondary-foreground: 150 14% 16%;
+    --muted: 37 22% 93%;               /* Warm Stone */
+    --muted-foreground: 30 9% 40%;     /* Balanced Umber Grey */
+    --accent: 34 55% 48%;              /* Restrained Aged Amber #BD8538 */
     --accent-foreground: 0 0% 100%;
-    --destructive: 0 72% 51%;
+    --destructive: 3 66% 46%;          /* Deep Terracotta Red */
     --destructive-foreground: 0 0% 100%;
-    --border: 220 13% 88%;
-    --input: 220 13% 88%;
-    --ring: 25 95% 53%;
+    --border: 35 22% 86%;              /* Warm Sand Hairline */
+    --input: 35 20% 82%;
+    --ring: 161 48% 24%;
     --radius: 0.75rem;
 
-    --sidebar-background: 220 25% 8%;
-    --sidebar-foreground: 220 10% 85%;
-    --sidebar-primary: 25 95% 53%;
-    --sidebar-primary-foreground: 0 0% 100%;
-    --sidebar-accent: 220 20% 14%;
-    --sidebar-accent-foreground: 220 10% 85%;
-    --sidebar-border: 220 20% 16%;
-    --sidebar-ring: 25 95% 53%;
+    /* Deep Charcoal Navigation Sidebar */
+    --sidebar-background: 150 10% 10%;
+    --sidebar-foreground: 38 22% 88%;
+    --sidebar-primary: 34 58% 54%;
+    --sidebar-primary-foreground: 150 10% 9%;
+    --sidebar-accent: 152 14% 16%;
+    --sidebar-accent-foreground: 38 30% 95%;
+    --sidebar-border: 150 9% 18%;
+    --sidebar-ring: 34 58% 54%;
 
-    /* Custom tokens */
-    --surface-dark: 220 25% 8%;
-    --surface-dark-foreground: 220 10% 90%;
-    --kds-warning: 45 93% 47%;
-    --kds-danger: 0 72% 51%;
-    --kds-success: 142 71% 45%;
-    --table-available: 142 71% 45%;
-    --table-occupied: 25 95% 53%;
-    --table-reserved: 220 10% 45%;
+    /* Terminal & Semantic Status Tokens */
+    --surface-dark: 150 12% 8%;
+    --surface-dark-foreground: 38 26% 92%;
+    --kds-warning: 38 92% 46%;
+    --kds-danger: 3 72% 52%;
+    --kds-success: 154 58% 36%;
+    --table-available: 154 55% 36%;
+    --table-occupied: 34 65% 46%;
+    --table-reserved: 215 16% 48%;
   }
 
   .dark {
-    --background: 220 25% 6%;
-    --foreground: 220 10% 92%;
-    --card: 220 25% 10%;
-    --card-foreground: 220 10% 92%;
-    --popover: 220 25% 10%;
-    --popover-foreground: 220 10% 92%;
-    --primary: 25 95% 53%;
-    --primary-foreground: 0 0% 100%;
-    --secondary: 220 20% 16%;
-    --secondary-foreground: 220 10% 85%;
-    --muted: 220 20% 14%;
-    --muted-foreground: 220 10% 50%;
-    --accent: 25 90% 48%;
-    --accent-foreground: 0 0% 100%;
-    --destructive: 0 62% 30%;
+    --background: 150 12% 7%;
+    --foreground: 38 24% 92%;
+    --card: 150 10% 11%;
+    --card-foreground: 38 24% 92%;
+    --popover: 150 10% 11%;
+    --popover-foreground: 38 24% 92%;
+    --primary: 156 44% 38%;
+    --primary-foreground: 38 40% 97%;
+    --secondary: 150 10% 16%;
+    --secondary-foreground: 38 24% 90%;
+    --muted: 150 10% 15%;
+    --muted-foreground: 36 10% 60%;
+    --accent: 34 58% 54%;
+    --accent-foreground: 150 12% 8%;
+    --destructive: 3 66% 48%;
     --destructive-foreground: 0 0% 100%;
-    --border: 220 20% 18%;
-    --input: 220 20% 18%;
-    --ring: 25 95% 53%;
-    --sidebar-background: 220 30% 5%;
-    --sidebar-foreground: 220 10% 85%;
-    --sidebar-primary: 25 95% 53%;
-    --sidebar-primary-foreground: 0 0% 100%;
-    --sidebar-accent: 220 25% 12%;
-    --sidebar-accent-foreground: 220 10% 85%;
-    --sidebar-border: 220 25% 12%;
-    --sidebar-ring: 25 95% 53%;
+    --border: 150 9% 20%;
+    --input: 150 9% 22%;
+    --ring: 156 44% 38%;
   }
 }
 
@@ -82,31 +76,84 @@
   * {
     @apply border-border;
   }
+  html,
   body {
     @apply bg-background text-foreground font-sans antialiased;
-    font-family: 'DM Sans', system-ui, sans-serif;
+    font-family: 'DM Sans', system-ui, -apple-system, sans-serif;
   }
   h1, h2, h3 {
-    font-family: 'Playfair Display', serif;
+    font-family: 'Playfair Display', Georgia, serif;
+    letter-spacing: -0.015em;
+  }
+  .tabular-nums {
+    font-variant-numeric: tabular-nums lining-nums;
   }
 }
 
 @layer utilities {
   .pos-surface {
-    @apply bg-card rounded-xl border shadow-sm;
+    @apply bg-card rounded-xl border border-border/90 shadow-[0_1px_2px_rgba(24,28,25,0.04),0_4px_12px_rgba(24,28,25,0.025)];
+  }
+  .pos-surface-warm {
+    @apply bg-[#F5EFE6] rounded-xl border border-border/80;
   }
   .touch-target {
-    @apply min-h-[48px] min-w-[48px];
+    @apply min-h-[44px] min-w-[44px];
+  }
+  .font-mono-num {
+    font-family: 'JetBrains Mono', ui-monospace, monospace;
+    font-variant-numeric: tabular-nums;
   }
   .kds-ticket {
-    @apply bg-card rounded-xl border-2 border-border p-4 transition-colors duration-300;
+    @apply rounded-xl border border-white/10 bg-[#181C19] p-4 transition-all duration-200;
   }
   .kds-ticket-warning {
-    @apply border-l-4;
-    border-left-color: hsl(var(--kds-warning));
+    border-left: 4px solid hsl(var(--kds-warning));
   }
   .kds-ticket-danger {
-    @apply border-l-4;
-    border-left-color: hsl(var(--kds-danger));
+    border-left: 4px solid hsl(var(--kds-danger));
+  }
+  .animate-pulse-slow {
+    animation: pulse-slow 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+  }
+  .custom-scrollbar::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+  .custom-scrollbar::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  .custom-scrollbar::-webkit-scrollbar-thumb {
+    background: hsl(var(--border));
+    border-radius: 9999px;
+  }
+  .dark-scrollbar::-webkit-scrollbar {
+    width: 6px;
+  }
+  .dark-scrollbar::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  .dark-scrollbar::-webkit-scrollbar-thumb {
+    background: rgba(255, 255, 255, 0.14);
+    border-radius: 9999px;
+  }
+}
+
+@keyframes pulse-slow {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.72; }
+}
+
+/* Print helpers for 58mm / 80mm thermal receipts and table QR tent cards */
+@media print {
+  body {
+    background: #fff !important;
+    color: #000 !important;
+  }
+  .no-print {
+    display: none !important;
+  }
+  .print-only {
+    display: block !important;
   }
 }

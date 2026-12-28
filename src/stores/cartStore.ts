@@ -1,28 +1,35 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
-import type { CartItem, MenuItem, MenuItemVariant } from '@/types/database';
-import { calculateIndianTaxes } from '@/lib/taxCalculations';
+import type { CartItem, MenuAddon, MenuItem, MenuItemVariant, OrderType } from '@/types/database';
 
-export const getCartItemId = (menuItem: MenuItem, variant?: MenuItemVariant) => {
-  return `${menuItem.id}-${variant?.variant_name || 'base'}`;
+export const getCartItemId = (menuItem: MenuItem, variant?: MenuItemVariant, addons?: MenuAddon[]) => {
+  const addonPart = (addons ?? []).map((a) => a.id).sort().join(',');
+  return `${menuItem.id}::${variant?.id || variant?.variant_name || 'base'}::${addonPart}`;
 };
 
-export const getCartItemKey = (item: CartItem) => {
-  return getCartItemId(item.menu_item, item.variant);
-};
+export const getCartItemKey = (item: CartItem) => getCartItemId(item.menu_item, item.variant, item.addons);
 
 interface CartState {
   items: CartItem[];
   selectedTableId: string | null;
+  orderType: OrderType;
+  orderNotes: string;
+  customerName: string;
+  customerPhone: string;
+  deliveryAddress: string;
+  isTab: boolean;
   setSelectedTable: (tableId: string | null) => void;
-  addItem: (menuItem: MenuItem, variant?: MenuItemVariant) => void;
+  setOrderType: (t: OrderType) => void;
+  setOrderNotes: (notes: string) => void;
+  setCustomerInfo: (info: { name?: string; phone?: string; address?: string }) => void;
+  setIsTab: (val: boolean) => void;
+  addItem: (menuItem: MenuItem, variant?: MenuItemVariant, addons?: MenuAddon[], instructions?: string) => void;
   removeItem: (cartItemId: string) => void;
   updateQuantity: (cartItemId: string, quantity: number) => void;
   updateInstructions: (cartItemId: string, instructions: string) => void;
-  clearCart: () => void;
+  clearCart: (keepTable?: boolean) => void;
   getSubtotal: () => number;
-  getTax: () => number;
-  getTotal: () => number;
+  getItemCount: () => number;
 }
 
 export const useCartStore = create<CartState>()(
@@ -30,32 +37,59 @@ export const useCartStore = create<CartState>()(
     (set, get) => ({
       items: [],
       selectedTableId: null,
+      orderType: 'dine_in',
+      orderNotes: '',
+      customerName: '',
+      customerPhone: '',
+      deliveryAddress: '',
+      isTab: false,
       setSelectedTable: (tableId) =>
         set((state) => ({
           selectedTableId: tableId,
-          // When switching to a different table, start a fresh cart
+          orderType: tableId ? 'dine_in' : state.orderType,
           items: tableId === state.selectedTableId ? state.items : [],
         })),
-      addItem: (menuItem, variant) =>
+      setOrderType: (orderType) =>
+        set((state) => ({
+          orderType,
+          selectedTableId: orderType === 'dine_in' ? state.selectedTableId : null,
+        })),
+      setOrderNotes: (orderNotes) => set({ orderNotes }),
+      setCustomerInfo: (info) =>
+        set((state) => ({
+          customerName: info.name ?? state.customerName,
+          customerPhone: info.phone ?? state.customerPhone,
+          deliveryAddress: info.address ?? state.deliveryAddress,
+        })),
+      setIsTab: (isTab) => set({ isTab }),
+      addItem: (menuItem, variant, addons = [], instructions = '') =>
         set((state) => {
-          const cartItemId = getCartItemId(menuItem, variant);
+          const cartItemId = getCartItemId(menuItem, variant, addons);
           const existing = state.items.find((i) => getCartItemKey(i) === cartItemId);
           if (existing) {
             return {
               items: state.items.map((i) =>
-                getCartItemKey(i) === cartItemId ? { ...i, quantity: i.quantity + 1 } : i
+                getCartItemKey(i) === cartItemId
+                  ? { ...i, quantity: i.quantity + 1, special_instructions: instructions || i.special_instructions }
+                  : i
               ),
             };
           }
-          return { items: [...state.items, { menu_item: menuItem, variant, quantity: 1, special_instructions: '' }] };
+          return {
+            items: [
+              ...state.items,
+              { menu_item: menuItem, variant, addons, quantity: 1, special_instructions: instructions },
+            ],
+          };
         }),
       removeItem: (cartItemId) =>
         set((state) => ({ items: state.items.filter((i) => getCartItemKey(i) !== cartItemId) })),
       updateQuantity: (cartItemId, quantity) =>
         set((state) => ({
-          items: quantity <= 0
-            ? state.items.filter((i) => getCartItemKey(i) !== cartItemId)
-            : state.items.map((i) => (getCartItemKey(i) === cartItemId ? { ...i, quantity } : i)),
+          items:
+            quantity <= 0
+              ? state.items.filter((i) => getCartItemKey(i) !== cartItemId)
+              : state.items.map((i) => (getCartItemKey(i) === cartItemId ? { ...i, quantity } : i)),
         })),
       updateInstructions: (cartItemId, instructions) =>
         set((state) => ({
@@ -63,20 +97,24 @@ export const useCartStore = create<CartState>()(
             getCartItemKey(i) === cartItemId ? { ...i, special_instructions: instructions } : i
           ),
         })),
-      // Clear items but keep the selected table so staff can continue
-      // adding more items for the same table seamlessly.
-      clearCart: () => set((state) => ({ items: [], selectedTableId: state.selectedTableId })),
+      clearCart: (keepTable = true) =>
+        set((state) => ({
+          items: [],
+          orderNotes: '',
+          customerName: '',
+          customerPhone: '',
+          deliveryAddress: '',
+          isTab: false,
+          selectedTableId: keepTable ? state.selectedTableId : null,
+        })),
       getSubtotal: () =>
-        get().items.reduce((sum, i) => sum + (i.variant?.price ?? i.menu_item.price) * i.quantity, 0),
-      getTax: () => {
-        const taxes = calculateIndianTaxes(get().items, 'none', 0);
-        return taxes.totalTax;
-      },
-      getTotal: () => {
-        const taxes = calculateIndianTaxes(get().items, 'none', 0);
-        return taxes.grandTotal;
-      },
+        get().items.reduce((sum, i) => {
+          const unit = Number(i.variant?.price ?? i.menu_item.price ?? 0);
+          const addons = (i.addons ?? []).reduce((a, x) => a + Number(x.price || 0), 0);
+          return sum + (unit + addons) * i.quantity;
+        }, 0),
+      getItemCount: () => get().items.reduce((sum, i) => sum + i.quantity, 0),
     }),
-    { name: 'la-drizzle-cart' }
+    { name: 'la-drizzle-cart-v2' }
   )
 );

@@ -1,83 +1,76 @@
 import Papa from 'papaparse';
-import { supabase } from '@/integrations/supabase/client';
-import type { TaxType } from '@/types/database';
+import type { MenuStation, TaxType } from '@/types/database';
 
-export interface CSVMenuItem {
+export interface ImportMenuItem {
   name: string;
   category: string;
   price: number;
+  station: MenuStation;
   tax_type: TaxType;
   description?: string;
 }
 
-export async function parseMenuCSV(file: File): Promise<CSVMenuItem[]> {
+/**
+ * Parses a CSV file into previewable menu items without mutating the database.
+ */
+export async function parseMenuCSV(file: File): Promise<ImportMenuItem[]> {
   return new Promise((resolve, reject) => {
     Papa.parse(file, {
       header: true,
       skipEmptyLines: true,
       complete: (results) => {
         try {
-          const items: CSVMenuItem[] = results.data.map((row: any) => {
-            const price = parseFloat(row.price);
-            if (isNaN(price)) {
-              throw new Error(`Invalid price for item: ${row.name}`);
-            }
-            
-            const taxType = row.tax_type?.toLowerCase() || 'food_gst';
-            if (!['food_gst', 'alcohol_vat', 'none'].includes(taxType)) {
-              throw new Error(`Invalid tax_type for item: ${row.name}. Must be food_gst (Kitchen/GST), alcohol_vat (Bar/GST), or none`);
-            }
-            
+          const items: ImportMenuItem[] = (results.data as Record<string, string>[]).map((row) => {
+            const name = (row.name || row.Name || '').trim();
+            const category = (row.category || row.Category || 'Uncategorized').trim();
+            const price = parseFloat(row.price || row.Price || '0');
+            if (!name) throw new Error('One or more rows are missing a menu item name.');
+            if (Number.isNaN(price) || price < 0) throw new Error(`Invalid price for "${name}".`);
+
+            const rawStation = (row.station || row.Station || '').trim().toLowerCase();
+            const rawTax = (row.tax_type || '').trim().toLowerCase();
+            const station: MenuStation =
+              rawStation === 'bar' || rawTax === 'alcohol_vat' ? 'bar' : 'kitchen';
+            const tax_type: TaxType =
+              rawTax === 'alcohol_vat' || rawTax === 'food_gst' || rawTax === 'none'
+                ? rawTax
+                : station === 'bar'
+                ? 'alcohol_vat'
+                : 'food_gst';
+
             return {
-              name: row.name?.trim() || '',
-              category: row.category?.trim() || 'Uncategorized',
+              name,
+              category,
               price,
-              tax_type: taxType as TaxType,
-              description: row.description?.trim() || '',
+              station,
+              tax_type,
+              description: (row.description || '').trim(),
             };
           });
-          
-          // Validate all items have names
-          const invalidItems = items.filter(item => !item.name);
-          if (invalidItems.length > 0) {
-            throw new Error('Some items are missing names');
-          }
-          
           resolve(items);
-        } catch (error) {
-          reject(error);
+        } catch (err) {
+          reject(err);
         }
       },
-      error: (error) => {
-        reject(error);
-      },
+      error: (err) => reject(err),
     });
   });
 }
 
-export async function uploadMenuItems(items: CSVMenuItem[]): Promise<{ success: number; errors: string[] }> {
-  const errors: string[] = [];
-  let success = 0;
-  
-  for (const item of items) {
-    const { error } = await supabase
-      .from('menu_items')
-      .insert({
-        name: item.name,
-        category: item.category,
-        price: item.price,
-        tax_type: item.tax_type,
-        description: item.description || '',
-        is_available: true,
-        has_variants: false,
-      });
-    
-    if (error) {
-      errors.push(`${item.name}: ${error.message}`);
-    } else {
-      success++;
-    }
-  }
-  
-  return { success, errors };
+/**
+ * Parses the local server/menu.json tuple format: [name, category, priceInPaise, suggestedStation].
+ * Divides priceInPaise by 100 for INR decimal rupee columns.
+ */
+export function parseLegacyMenuJson(rawTuples: Array<[string, string, number, string]>): ImportMenuItem[] {
+  return rawTuples.map(([name, category, priceInPaise, suggestedStation]) => {
+    const station: MenuStation = suggestedStation === 'bar' ? 'bar' : 'kitchen';
+    return {
+      name: String(name || '').trim(),
+      category: String(category || 'Uncategorized').trim(),
+      price: Math.round(Number(priceInPaise || 0)) / 100,
+      station,
+      tax_type: station === 'bar' ? 'alcohol_vat' : 'food_gst',
+      description: '',
+    };
+  });
 }
