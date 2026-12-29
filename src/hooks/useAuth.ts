@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import type { User } from '@supabase/supabase-js';
 import { supabase, isSupabaseConfigured } from '@/integrations/supabase/client';
 import {
@@ -24,7 +24,7 @@ export interface AuthState {
 
 /**
  * Unified real authentication hook:
- * - Admin logs in with email/password via Supabase Auth (verified against public.user_roles role = 'owner').
+ * - Admin logs in with email/password or Email OTP via Supabase Auth (verified against public.user_roles role = 'owner').
  * - Staff enters only their admin-assigned code (e.g. S01) on a paired device (no PIN/password).
  * - Kitchen and Bar operate as paired preparation terminals.
  * No fake localStorage roles or hardcoded sessions exist.
@@ -35,11 +35,13 @@ export function useAuth(): AuthState {
   const [terminalSession, setTerminalSession] = useState<TerminalSession | null>(() => getTerminalSession());
   const [pairedDevice, setPairedDevice] = useState<PairedDeviceCredential | null>(() => getPairedDevice());
   const [loading, setLoading] = useState(true);
+  const roleReqRef = useRef(0);
 
-  const checkAdminRole = useCallback(async (uid: string | undefined) => {
+  const checkAdminRole = useCallback(async (uid: string | undefined): Promise<boolean> => {
+    const reqId = ++roleReqRef.current;
     if (!uid || !isSupabaseConfigured) {
-      setIsAdmin(false);
-      return;
+      if (reqId === roleReqRef.current) setIsAdmin(false);
+      return false;
     }
     try {
       const { data, error } = await supabase
@@ -48,15 +50,20 @@ export function useAuth(): AuthState {
         .eq('user_id', uid)
         .eq('role', 'owner')
         .maybeSingle();
+      if (reqId !== roleReqRef.current) return false;
       if (!error && data) {
         setIsAdmin(true);
-        return;
+        return true;
       }
       // If user signed in via invited Email OTP / Magic Link, auto-accept pending Admin invitation
       const { data: accepted, error: accErr } = await supabase.rpc('pos_accept_admin_invite');
-      setIsAdmin(!accErr && Boolean(accepted));
+      if (reqId !== roleReqRef.current) return false;
+      const ok = !accErr && Boolean(accepted);
+      setIsAdmin(ok);
+      return ok;
     } catch {
-      setIsAdmin(false);
+      if (reqId === roleReqRef.current) setIsAdmin(false);
+      return false;
     }
   }, []);
 
@@ -80,13 +87,30 @@ export function useAuth(): AuthState {
   }, [checkAdminRole]);
 
   useEffect(() => {
+    let active = true;
+    let roleTimer: ReturnType<typeof setTimeout> | undefined;
+
     refreshAuth();
 
-    const { data: sub } = supabase.auth.onAuthStateChange(async (_event, session) => {
+    // Never await Supabase DB/RPC calls directly inside onAuthStateChange:
+    // supabase-js holds its internal auth lock while running the callback,
+    // so calling supabase.from()/rpc() synchronously here deadlocks signInWithPassword & verifyOtp.
+    const { data: sub } = supabase.auth.onAuthStateChange((_event, session) => {
       const u = session?.user ?? null;
       setUser(u);
-      await checkAdminRole(u?.id);
-      setLoading(false);
+      if (roleTimer) clearTimeout(roleTimer);
+      if (!u) {
+        roleReqRef.current++;
+        setIsAdmin(false);
+        setLoading(false);
+        return;
+      }
+      roleTimer = setTimeout(() => {
+        if (!active) return;
+        void checkAdminRole(u.id).finally(() => {
+          if (active) setLoading(false);
+        });
+      }, 0);
     });
 
     const handleSessionEvent = () => {
@@ -104,6 +128,8 @@ export function useAuth(): AuthState {
     window.addEventListener('storage', handleSessionEvent);
 
     return () => {
+      active = false;
+      if (roleTimer) clearTimeout(roleTimer);
       sub.subscription.unsubscribe();
       window.removeEventListener('la-drizzle:session-changed', handleSessionEvent);
       window.removeEventListener('la-drizzle:session-expired', handleExpired);
@@ -118,6 +144,7 @@ export function useAuth(): AuthState {
     if (isSupabaseConfigured) {
       await supabase.auth.signOut().catch(() => undefined);
     }
+    roleReqRef.current++;
     setUser(null);
     setIsAdmin(false);
     setTerminalSession(null);
