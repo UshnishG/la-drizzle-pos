@@ -170,9 +170,10 @@ export default function Login() {
     }
   }
 
-  async function handlePairByCode(e?: React.FormEvent) {
+  async function handlePairByCode(e?: React.FormEvent, overrideCode?: string) {
     e?.preventDefault();
-    const clean = pairCode.replace(/\D/g, '');
+    if (pairSubmitting) return;
+    const clean = (overrideCode ?? pairCode).replace(/\D/g, '');
     if (clean.length !== 6) {
       toast.error('Enter the 6-digit pairing code generated in Admin → Staff & Devices.');
       return;
@@ -185,9 +186,18 @@ export default function Login() {
       setActiveTab(cred.station === 'staff' ? 'staff' : 'station');
       toast.success(`Paired as ${cred.device_name} (${cred.station.toUpperCase()})`);
     } catch (err) {
+      setPairCode('');
       toast.error(err instanceof Error ? err.message : 'Invalid or expired pairing code');
     } finally {
       setPairSubmitting(false);
+    }
+  }
+
+  function handlePairCodeChange(val: string) {
+    const clean = val.replace(/\D/g, '').slice(0, 6);
+    setPairCode(clean);
+    if (clean.length === 6) {
+      void handlePairByCode(undefined, clean);
     }
   }
 
@@ -302,13 +312,22 @@ export default function Login() {
               )}
             </div>
             {pairedDevice ? (
-              <button
-                type="button"
-                onClick={handleUnpair}
-                className="text-[11px] font-medium text-muted-foreground hover:text-destructive shrink-0"
-              >
-                Unpair
-              </button>
+              <div className="flex items-center gap-2.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('pair')}
+                  className="text-[11px] font-medium text-primary hover:underline"
+                >
+                  Re-pair
+                </button>
+                <button
+                  type="button"
+                  onClick={handleUnpair}
+                  className="text-[11px] font-medium text-muted-foreground hover:text-destructive"
+                >
+                  Unpair
+                </button>
+              </div>
             ) : (
               <button
                 type="button"
@@ -338,14 +357,41 @@ export default function Login() {
                 </div>
 
                 {!pairedDevice || pairedDevice.station !== 'staff' ? (
-                  <div className="rounded-xl border border-amber-500/30 bg-amber-50/70 p-4 text-xs text-amber-900 space-y-2">
-                    <p className="font-semibold">Authorized Staff Device Required</p>
-                    <p className="text-amber-800/80">
-                      Pair this tablet or PC from <strong>Admin → Staff &amp; Devices</strong> first, then enter your staff code to start your shift.
-                    </p>
-                    <Button size="sm" variant="outline" className="mt-1 bg-white" onClick={() => setActiveTab('pair')}>
-                      <KeyRound className="mr-1.5 h-3.5 w-3.5" /> Pair with 6-Digit Code
-                    </Button>
+                  <div className="rounded-xl border border-primary/20 bg-primary/[0.03] p-4 text-center space-y-3">
+                    <div className="space-y-1">
+                      <p className="text-xs font-semibold text-foreground">
+                        {pairedDevice
+                          ? `Paired as ${pairedDevice.station.toUpperCase()} — enter a Staff POS code to switch`
+                          : 'Enter 6-Digit Device Pairing Code'}
+                      </p>
+                      <p className="text-[11px] text-muted-foreground">
+                        From <strong>Admin → Staff &amp; Devices</strong> (auto-pairs on the 6th digit) or scan the QR.
+                      </p>
+                    </div>
+                    <div className="flex justify-center">
+                      <InputOTP maxLength={6} value={pairCode} onChange={handlePairCodeChange} disabled={pairSubmitting}>
+                        <InputOTPGroup>
+                          <InputOTPSlot index={0} className="h-11 w-10 text-base font-mono-num bg-white" />
+                          <InputOTPSlot index={1} className="h-11 w-10 text-base font-mono-num bg-white" />
+                          <InputOTPSlot index={2} className="h-11 w-10 text-base font-mono-num bg-white" />
+                          <InputOTPSlot index={3} className="h-11 w-10 text-base font-mono-num bg-white" />
+                          <InputOTPSlot index={4} className="h-11 w-10 text-base font-mono-num bg-white" />
+                          <InputOTPSlot index={5} className="h-11 w-10 text-base font-mono-num bg-white" />
+                        </InputOTPGroup>
+                      </InputOTP>
+                    </div>
+                    {pairSubmitting && (
+                      <div className="inline-flex items-center gap-1.5 text-xs text-primary font-medium">
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" /> Pairing device…
+                      </div>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => { setShowManualPair(true); setActiveTab('pair'); }}
+                      className="block mx-auto text-[11px] text-muted-foreground hover:text-primary hover:underline"
+                    >
+                      Use manual Device ID &amp; Token instead
+                    </button>
                   </div>
                 ) : (
                   <form onSubmit={handleStaffLogin} className="space-y-4">
@@ -475,17 +521,34 @@ export default function Login() {
                     </Button>
                   </div>
                 ) : (
-                  <div className="rounded-xl border border-dashed p-5 text-center space-y-3">
-                    <div className="flex justify-center gap-3 text-muted-foreground">
+                  <div className="rounded-xl border border-primary/20 bg-primary/[0.03] p-5 text-center space-y-3">
+                    <div className="flex justify-center gap-3 text-primary/70">
                       <ChefHat className="h-6 w-6" />
                       <Wine className="h-6 w-6" />
                     </div>
-                    <p className="text-xs text-muted-foreground">
-                      This browser is not paired as a Kitchen or Bar terminal. Pair it in Admin → Staff &amp; Devices first.
-                    </p>
-                    <Button size="sm" variant="outline" onClick={() => setActiveTab('pair')}>
-                      Pair This Display
-                    </Button>
+                    <div className="space-y-1">
+                      <p className="text-xs font-semibold text-foreground">Pair This Kitchen or Bar Screen</p>
+                      <p className="text-[11px] text-muted-foreground">
+                        Enter the 6-digit code from <strong>Admin → Staff &amp; Devices</strong> (auto-pairs on the 6th digit).
+                      </p>
+                    </div>
+                    <div className="flex justify-center">
+                      <InputOTP maxLength={6} value={pairCode} onChange={handlePairCodeChange} disabled={pairSubmitting}>
+                        <InputOTPGroup>
+                          <InputOTPSlot index={0} className="h-11 w-10 text-base font-mono-num bg-white" />
+                          <InputOTPSlot index={1} className="h-11 w-10 text-base font-mono-num bg-white" />
+                          <InputOTPSlot index={2} className="h-11 w-10 text-base font-mono-num bg-white" />
+                          <InputOTPSlot index={3} className="h-11 w-10 text-base font-mono-num bg-white" />
+                          <InputOTPSlot index={4} className="h-11 w-10 text-base font-mono-num bg-white" />
+                          <InputOTPSlot index={5} className="h-11 w-10 text-base font-mono-num bg-white" />
+                        </InputOTPGroup>
+                      </InputOTP>
+                    </div>
+                    {pairSubmitting && (
+                      <div className="inline-flex items-center gap-1.5 text-xs text-primary font-medium">
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" /> Pairing display…
+                      </div>
+                    )}
                   </div>
                 )}
               </TabsContent>
@@ -504,7 +567,7 @@ export default function Login() {
                 {!showManualPair ? (
                   <form onSubmit={handlePairByCode} className="space-y-4">
                     <div className="flex flex-col items-center gap-2 py-2">
-                      <InputOTP maxLength={6} value={pairCode} onChange={setPairCode}>
+                      <InputOTP maxLength={6} value={pairCode} onChange={handlePairCodeChange} disabled={pairSubmitting}>
                         <InputOTPGroup>
                           <InputOTPSlot index={0} className="h-12 w-11 text-lg font-mono-num" />
                           <InputOTPSlot index={1} className="h-12 w-11 text-lg font-mono-num" />
@@ -514,7 +577,7 @@ export default function Login() {
                           <InputOTPSlot index={5} className="h-12 w-11 text-lg font-mono-num" />
                         </InputOTPGroup>
                       </InputOTP>
-                      <span className="text-[11px] text-muted-foreground">Single-use code · valid for 15 minutes</span>
+                      <span className="text-[11px] text-muted-foreground">Auto-pairs as soon as you enter all 6 digits</span>
                     </div>
 
                     <Button type="submit" disabled={pairSubmitting || pairCode.replace(/\D/g, '').length < 6} className="w-full h-11 font-semibold">

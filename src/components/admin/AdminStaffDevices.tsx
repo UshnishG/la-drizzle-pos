@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import QRCode from 'qrcode';
 import { supabase } from '@/integrations/supabase/client';
@@ -14,6 +14,8 @@ import { toast } from 'sonner';
 import { format } from 'date-fns';
 import {
   Check,
+  CheckCircle2,
+  ChefHat,
   ChevronDown,
   Copy,
   KeyRound,
@@ -21,9 +23,12 @@ import {
   MonitorSmartphone,
   Plus,
   QrCode,
+  RefreshCw,
+  Share2,
   ShieldBan,
   UserCheck,
   UserPlus,
+  Wine,
   X,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
@@ -36,6 +41,12 @@ export function AdminStaffDevices() {
   const [phone, setPhone] = useState('');
   const [email, setEmail] = useState('');
   const [section, setSection] = useState('');
+
+  // Quick inline staff creation
+  const [quickName, setQuickName] = useState('');
+  const [quickCode, setQuickCode] = useState('');
+  const [quickSection, setQuickSection] = useState('');
+  const [quickBusy, setQuickBusy] = useState(false);
 
   // Device pairing
   const [pairName, setPairName] = useState('');
@@ -50,6 +61,9 @@ export function AdminStaffDevices() {
   } | null>(null);
   const [pairingQrUrl, setPairingQrUrl] = useState<string | null>(null);
   const [pairingBusy, setPairingBusy] = useState(false);
+  const [reissuingId, setReissuingId] = useState<string | null>(null);
+  const [pairingClaimed, setPairingClaimed] = useState(false);
+  const [nowTick, setNowTick] = useState(() => Date.now());
 
   // Admin invitations
   const [invEmail, setInvEmail] = useState('');
@@ -151,6 +165,88 @@ export function AdminStaffDevices() {
     },
   });
 
+  // Live countdown + auto-detect when a tablet claims the active 6-digit pairing code
+  useEffect(() => {
+    if (!issuedCred || pairingClaimed) return;
+    const tick = setInterval(() => setNowTick(Date.now()), 1000);
+    const poll = setInterval(async () => {
+      try {
+        const { data } = await supabase.rpc('pos_pairing_code_status', { p_code: issuedCred.pairing_code });
+        const st = data as { claimed?: boolean } | null;
+        if (st?.claimed) {
+          setPairingClaimed(true);
+          toast.success(`${issuedCred.name} paired successfully!`);
+          queryClient.invalidateQueries({ queryKey: ['admin-devices'] });
+          queryClient.invalidateQueries({ queryKey: ['admin-sessions'] });
+        }
+      } catch {
+        // Ignore transient poll errors
+      }
+    }, 3000);
+    return () => {
+      clearInterval(tick);
+      clearInterval(poll);
+    };
+  }, [issuedCred, pairingClaimed, queryClient]);
+
+  const activeStaffIds = useMemo(() => {
+    const now = Date.now();
+    const ids = new Set<string>();
+    for (const s of sessions) {
+      if (s.staff_id && !s.ended_at && new Date(s.expires_at).getTime() > now) {
+        ids.add(s.staff_id);
+      }
+    }
+    return ids;
+  }, [sessions]);
+
+  async function showIssuedPairing(res: {
+    device_id: string;
+    device_token: string;
+    pairing_code: string;
+    expires_at: string;
+    name: string;
+    station: TerminalStation;
+  }) {
+    setPairingClaimed(false);
+    setNowTick(Date.now());
+    const pairUrl = `${window.location.origin}/pair/${res.pairing_code}`;
+    try {
+      const qr = await QRCode.toDataURL(pairUrl, { width: 220, margin: 1 });
+      setPairingQrUrl(qr);
+    } catch {
+      setPairingQrUrl(null);
+    }
+    setIssuedCred(res);
+  }
+
+  async function handleQuickCreateStaff(e: React.FormEvent) {
+    e.preventDefault();
+    if (!quickName.trim()) return;
+    setQuickBusy(true);
+    try {
+      const { data, error } = await supabase.rpc('pos_admin_create_staff', {
+        p_full_name: quickName.trim(),
+        p_staff_code: quickCode.trim() || null,
+        p_phone: null,
+        p_email: null,
+        p_assigned_section: quickSection.trim() || null,
+      });
+      if (error) {
+        toast.error(error.message);
+        return;
+      }
+      const created = data as StaffMember;
+      toast.success(`Added ${created.full_name} — login code: ${created.staff_code}`);
+      setQuickName('');
+      setQuickCode('');
+      setQuickSection('');
+      queryClient.invalidateQueries({ queryKey: ['admin-staff'] });
+    } finally {
+      setQuickBusy(false);
+    }
+  }
+
   async function handleCreateStaff(e: React.FormEvent) {
     e.preventDefault();
     const { data, error } = await supabase.rpc('pos_admin_create_staff', {
@@ -232,44 +328,84 @@ export function AdminStaffDevices() {
     }
   }
 
-  async function handlePairDevice(e: React.FormEvent) {
-    e.preventDefault();
-    if (!pairName.trim()) {
+  async function handlePairDevice(e?: React.FormEvent, preset?: { name: string; station: TerminalStation }) {
+    e?.preventDefault();
+    const targetName = (preset?.name ?? pairName).trim();
+    const targetStation = preset?.station ?? pairStation;
+    if (!targetName) {
       toast.error('Enter a device name');
       return;
     }
     setPairingBusy(true);
     try {
       const { data, error } = await supabase.rpc('pos_pair_device_easy', {
-        p_name: pairName.trim(),
-        p_station: pairStation,
+        p_name: targetName,
+        p_station: targetStation,
       });
       if (error) {
         toast.error(error.message);
         return;
       }
-      const res = data as {
-        device_id: string;
-        device_token: string;
-        pairing_code: string;
-        expires_at: string;
-        name: string;
-        station: TerminalStation;
-      };
-      const pairUrl = `${window.location.origin}/pair/${res.pairing_code}`;
-      try {
-        const qr = await QRCode.toDataURL(pairUrl, { width: 220, margin: 1 });
-        setPairingQrUrl(qr);
-      } catch {
-        setPairingQrUrl(null);
-      }
-      setIssuedCred(res);
-      setPairName('');
-      toast.success('Ready to pair! Scan the QR or enter the 6-digit code on the device.');
+      await showIssuedPairing(
+        data as {
+          device_id: string;
+          device_token: string;
+          pairing_code: string;
+          expires_at: string;
+          name: string;
+          station: TerminalStation;
+        }
+      );
+      if (!preset) setPairName('');
+      toast.success('6-digit code & QR ready!');
       queryClient.invalidateQueries({ queryKey: ['admin-devices'] });
     } finally {
       setPairingBusy(false);
     }
+  }
+
+  async function handleReissueCode(dev: PosDevice) {
+    if (!dev.is_active) {
+      toast.error('Restore this device before generating a new pairing code.');
+      return;
+    }
+    setReissuingId(dev.id);
+    try {
+      const { data, error } = await supabase.rpc('pos_reissue_pairing_code', { p_device_id: dev.id });
+      if (error) {
+        toast.error(error.message);
+        return;
+      }
+      await showIssuedPairing(
+        data as {
+          device_id: string;
+          device_token: string;
+          pairing_code: string;
+          expires_at: string;
+          name: string;
+          station: TerminalStation;
+        }
+      );
+      toast.success(`Fresh 6-digit code generated for ${dev.name} (previous sessions revoked)`);
+      queryClient.invalidateQueries({ queryKey: ['admin-sessions'] });
+    } finally {
+      setReissuingId(null);
+    }
+  }
+
+  async function handleSharePairingLink(code: string, name: string) {
+    const url = `${window.location.origin}/pair/${code}`;
+    const text = `Pair "${name}" with La Drizzle POS — open this link or enter code ${code.slice(0, 3)} ${code.slice(3)}: ${url}`;
+    if (navigator.share) {
+      try {
+        await navigator.share({ title: `Pair ${name}`, text, url });
+        return;
+      } catch {
+        // User cancelled share; fall through silently
+      }
+    }
+    await navigator.clipboard.writeText(url);
+    toast.success('Pairing link copied — paste it on the target device');
   }
 
   async function handleToggleDevice(dev: PosDevice) {
@@ -295,6 +431,10 @@ export function AdminStaffDevices() {
   }
 
   const pendingReqCount = requests.filter((r) => r.status === 'pending').length;
+  const remainingSec = issuedCred ? Math.max(0, Math.floor((new Date(issuedCred.expires_at).getTime() - nowTick) / 1000)) : 0;
+  const codeExpired = Boolean(issuedCred && !pairingClaimed && remainingSec === 0);
+  const mm = String(Math.floor(remainingSec / 60)).padStart(2, '0');
+  const ss = String(remainingSec % 60).padStart(2, '0');
 
   return (
     <div className="space-y-6">
@@ -302,30 +442,55 @@ export function AdminStaffDevices() {
         <div>
           <h2 className="font-display text-2xl sm:text-3xl font-semibold">Staff &amp; Authorized Devices</h2>
           <p className="text-xs text-muted-foreground mt-0.5">
-            Only Admin and Staff exist as user roles. Staff sign in with code only on paired devices. Kitchen &amp; Bar are paired display stations.
+            Add staff to get their login code (<span className="font-mono font-semibold text-foreground">S01</span>) · Pair any tablet or display with a 6-digit code or QR.
           </p>
         </div>
-        <Button onClick={() => setNewStaffOpen(true)} className="gap-1.5">
-          <UserPlus className="h-4 w-4" /> Add Staff
+        <Button variant="outline" onClick={() => setNewStaffOpen(true)} className="gap-1.5">
+          <UserPlus className="h-4 w-4" /> Full Details
         </Button>
       </div>
 
       <Tabs defaultValue="staff" className="space-y-4">
         <TabsList className="bg-secondary/70 p-1 flex-wrap h-auto">
           <TabsTrigger value="staff">Staff ({staff.length})</TabsTrigger>
-          <TabsTrigger value="requests">Requests ({pendingReqCount} pending)</TabsTrigger>
-          <TabsTrigger value="devices">Paired Devices ({devices.length})</TabsTrigger>
-          <TabsTrigger value="admins">Admins &amp; Invites ({admins.length})</TabsTrigger>
+          <TabsTrigger value="devices">Devices &amp; Pairing ({devices.length})</TabsTrigger>
+          <TabsTrigger value="requests" className="gap-1.5">
+            Requests
+            {pendingReqCount > 0 ? (
+              <span className="rounded-full bg-amber-500 px-1.5 py-0.5 text-[10px] font-bold text-white">{pendingReqCount}</span>
+            ) : (
+              <span className="text-muted-foreground">(0)</span>
+            )}
+          </TabsTrigger>
+          <TabsTrigger value="admins">Admins ({admins.length})</TabsTrigger>
           <TabsTrigger value="sessions">Sessions &amp; Logs</TabsTrigger>
         </TabsList>
 
         {/* STAFF LIST */}
-        <TabsContent value="staff" className="mt-0">
+        <TabsContent value="staff" className="mt-0 space-y-4">
+          <form onSubmit={handleQuickCreateStaff} className="pos-surface p-4 flex flex-wrap items-end gap-2.5">
+            <div className="flex-1 min-w-[180px] space-y-1">
+              <Label className="text-xs">Quick Add Staff Name *</Label>
+              <Input value={quickName} onChange={(e) => setQuickName(e.target.value)} placeholder="e.g. Rahul Verma" required />
+            </div>
+            <div className="w-36 space-y-1">
+              <Label className="text-xs">Code (auto if blank)</Label>
+              <Input value={quickCode} onChange={(e) => setQuickCode(e.target.value.toUpperCase())} placeholder="S01" className="font-mono uppercase" />
+            </div>
+            <div className="w-40 space-y-1">
+              <Label className="text-xs">Section (optional)</Label>
+              <Input value={quickSection} onChange={(e) => setQuickSection(e.target.value)} placeholder="Main Dining" />
+            </div>
+            <Button type="submit" disabled={quickBusy} className="gap-1.5">
+              <Plus className="h-4 w-4" /> Add Staff
+            </Button>
+          </form>
+
           <div className="pos-surface overflow-x-auto">
             <table className="w-full text-sm">
               <thead className="border-b bg-muted/40 text-xs uppercase tracking-wider text-muted-foreground">
                 <tr>
-                  <th className="px-4 py-3 text-left">Code</th>
+                  <th className="px-4 py-3 text-left">Login Code</th>
                   <th className="px-4 py-3 text-left">Name</th>
                   <th className="px-4 py-3 text-left">Contact</th>
                   <th className="px-4 py-3 text-left">Section</th>
@@ -334,29 +499,54 @@ export function AdminStaffDevices() {
                 </tr>
               </thead>
               <tbody className="divide-y">
-                {staff.map((m) => (
-                  <tr key={m.id} className="hover:bg-muted/20">
-                    <td className="px-4 py-3 font-mono-num font-bold text-primary">{m.staff_code}</td>
-                    <td className="px-4 py-3 font-medium">{m.full_name}</td>
-                    <td className="px-4 py-3 text-xs text-muted-foreground">{m.phone || m.email || '—'}</td>
-                    <td className="px-4 py-3 text-xs">{m.assigned_section || 'Any'}</td>
-                    <td className="px-4 py-3">
-                      <span className={cn('rounded-full px-2 py-0.5 text-[10px] font-bold uppercase', m.status === 'active' ? 'bg-emerald-500/15 text-emerald-800' : 'bg-destructive/15 text-destructive')}>
-                        {m.status}
-                      </span>
-                    </td>
-                    <td className="px-4 py-3 text-right space-x-1 whitespace-nowrap">
-                      <Button size="sm" variant="outline" className="h-7 text-xs" onClick={() => handleChangeCode(m)}>
-                        Change Code
-                      </Button>
-                      <Button size="sm" variant={m.status === 'active' ? 'ghost' : 'default'} className="h-7 text-xs" onClick={() => handleToggleStaff(m)}>
-                        {m.status === 'active' ? 'Deactivate' : 'Activate'}
-                      </Button>
-                    </td>
-                  </tr>
-                ))}
+                {staff.map((m) => {
+                  const onShift = activeStaffIds.has(m.id);
+                  return (
+                    <tr key={m.id} className="hover:bg-muted/20">
+                      <td className="px-4 py-3">
+                        <div className="inline-flex items-center gap-1.5">
+                          <span className="font-mono-num font-bold text-primary">{m.staff_code}</span>
+                          <button
+                            type="button"
+                            onClick={() => { navigator.clipboard.writeText(m.staff_code); toast.success(`Copied ${m.staff_code}`); }}
+                            className="text-muted-foreground hover:text-primary p-0.5"
+                            title="Copy staff code"
+                            aria-label={`Copy ${m.staff_code}`}
+                          >
+                            <Copy className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                      </td>
+                      <td className="px-4 py-3 font-medium">
+                        <div className="flex items-center gap-2">
+                          <span>{m.full_name}</span>
+                          {onShift && (
+                            <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-semibold text-emerald-800">
+                              <span className="h-1.5 w-1.5 rounded-full bg-emerald-600" /> On shift
+                            </span>
+                          )}
+                        </div>
+                      </td>
+                      <td className="px-4 py-3 text-xs text-muted-foreground">{m.phone || m.email || '—'}</td>
+                      <td className="px-4 py-3 text-xs">{m.assigned_section || 'Any'}</td>
+                      <td className="px-4 py-3">
+                        <span className={cn('rounded-full px-2 py-0.5 text-[10px] font-bold uppercase', m.status === 'active' ? 'bg-emerald-500/15 text-emerald-800' : 'bg-destructive/15 text-destructive')}>
+                          {m.status}
+                        </span>
+                      </td>
+                      <td className="px-4 py-3 text-right space-x-1 whitespace-nowrap">
+                        <Button size="sm" variant="outline" className="h-7 text-xs" onClick={() => handleChangeCode(m)}>
+                          Change Code
+                        </Button>
+                        <Button size="sm" variant={m.status === 'active' ? 'ghost' : 'default'} className="h-7 text-xs" onClick={() => handleToggleStaff(m)}>
+                          {m.status === 'active' ? 'Deactivate' : 'Activate'}
+                        </Button>
+                      </td>
+                    </tr>
+                  );
+                })}
                 {staff.length === 0 && (
-                  <tr><td colSpan={6} className="p-8 text-center text-muted-foreground">No staff records yet. Click “Add Staff” to issue S01.</td></tr>
+                  <tr><td colSpan={6} className="p-8 text-center text-muted-foreground">No staff records yet. Add a name above to issue S01 instantly.</td></tr>
                 )}
               </tbody>
             </table>
@@ -399,140 +589,230 @@ export function AdminStaffDevices() {
 
         {/* PAIRED DEVICES */}
         <TabsContent value="devices" className="mt-0 space-y-4">
-          <form onSubmit={handlePairDevice} className="pos-surface p-4 flex flex-wrap items-end gap-3">
-            <div className="flex-1 min-w-[180px] space-y-1">
-              <Label className="text-xs">New Terminal Name</Label>
-              <Input value={pairName} onChange={(e) => setPairName(e.target.value)} placeholder="e.g. Dining Tablet 1 / Kitchen Screen" />
+          <div className="pos-surface p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                One-Click Quick Pair
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={pairingBusy}
+                  className="h-8 text-xs gap-1.5"
+                  onClick={() => handlePairDevice(undefined, { name: `Staff Tablet ${devices.filter((d) => d.station === 'staff').length + 1}`, station: 'staff' })}
+                >
+                  <MonitorSmartphone className="h-3.5 w-3.5 text-primary" /> + Staff Tablet
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={pairingBusy}
+                  className="h-8 text-xs gap-1.5"
+                  onClick={() => handlePairDevice(undefined, { name: `Kitchen Display ${devices.filter((d) => d.station === 'kitchen').length + 1}`, station: 'kitchen' })}
+                >
+                  <ChefHat className="h-3.5 w-3.5 text-amber-600" /> + Kitchen KDS
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={pairingBusy}
+                  className="h-8 text-xs gap-1.5"
+                  onClick={() => handlePairDevice(undefined, { name: `Bar Display ${devices.filter((d) => d.station === 'bar').length + 1}`, station: 'bar' })}
+                >
+                  <Wine className="h-3.5 w-3.5 text-emerald-700" /> + Bar Display
+                </Button>
+              </div>
             </div>
-            <div className="w-48 space-y-1">
-              <Label className="text-xs">Station Type</Label>
-              <Select value={pairStation} onValueChange={(v) => setPairStation(v as TerminalStation)}>
-                <SelectTrigger><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="staff">Staff POS (Code Login)</SelectItem>
-                  <SelectItem value="kitchen">Kitchen Display (KOT)</SelectItem>
-                  <SelectItem value="bar">Bar Display (BOT)</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-            <Button type="submit" disabled={pairingBusy} className="gap-1.5"><QrCode className="h-4 w-4" /> Generate Pairing Code</Button>
-          </form>
+
+            <form onSubmit={(e) => handlePairDevice(e)} className="flex flex-wrap items-end gap-3 pt-2 border-t">
+              <div className="flex-1 min-w-[180px] space-y-1">
+                <Label className="text-xs">Or Custom Terminal Name</Label>
+                <Input value={pairName} onChange={(e) => setPairName(e.target.value)} placeholder="e.g. Patio iPad / Billing Counter" />
+              </div>
+              <div className="w-48 space-y-1">
+                <Label className="text-xs">Station Type</Label>
+                <Select value={pairStation} onValueChange={(v) => setPairStation(v as TerminalStation)}>
+                  <SelectTrigger><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="staff">Staff POS (Code Login)</SelectItem>
+                    <SelectItem value="kitchen">Kitchen Display (KOT)</SelectItem>
+                    <SelectItem value="bar">Bar Display (BOT)</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+              <Button type="submit" disabled={pairingBusy} className="gap-1.5"><QrCode className="h-4 w-4" /> Generate 6-Digit Code</Button>
+            </form>
+          </div>
 
           {issuedCred && (
-            <div className="rounded-xl border-2 border-primary/30 bg-primary/[0.03] p-5 space-y-4">
+            <div className={cn(
+              'rounded-xl border-2 p-5 space-y-4 transition-colors',
+              pairingClaimed
+                ? 'border-emerald-500/50 bg-emerald-50/70'
+                : codeExpired
+                ? 'border-amber-500/50 bg-amber-50/70'
+                : 'border-primary/30 bg-primary/[0.03]'
+            )}>
               <div className="flex flex-wrap items-start justify-between gap-2">
                 <div>
-                  <div className="font-display text-lg font-semibold text-foreground">
-                    Pair “{issuedCred.name}” ({issuedCred.station.toUpperCase()})
+                  <div className="font-display text-lg font-semibold text-foreground flex items-center gap-2">
+                    {pairingClaimed && <CheckCircle2 className="h-5 w-5 text-emerald-600" />}
+                    {pairingClaimed
+                      ? `Paired “${issuedCred.name}”!`
+                      : `Pair “${issuedCred.name}” (${issuedCred.station.toUpperCase()})`}
                   </div>
                   <p className="text-xs text-muted-foreground mt-0.5">
-                    Single-use pairing · expires at{' '}
-                    <span className="font-mono-num font-semibold text-foreground">
-                      {format(new Date(issuedCred.expires_at), 'HH:mm')}
-                    </span>{' '}
-                    (15 min)
+                    {pairingClaimed ? (
+                      <span className="font-medium text-emerald-800">
+                        Device claimed this code and is ready to use.
+                      </span>
+                    ) : codeExpired ? (
+                      <span className="font-medium text-amber-800">
+                        This code expired — generate a fresh code to continue.
+                      </span>
+                    ) : (
+                      <>
+                        Single-use · expires in{' '}
+                        <span className={cn('font-mono-num font-bold', remainingSec < 120 ? 'text-amber-700' : 'text-foreground')}>
+                          {mm}:{ss}
+                        </span>{' '}
+                        · waiting for device…
+                      </>
+                    )}
                   </p>
                 </div>
-                <Button size="sm" variant="ghost" className="h-7 text-xs" onClick={() => { setIssuedCred(null); setPairingQrUrl(null); }}>
-                  Dismiss
+                <Button size="sm" variant="ghost" className="h-7 text-xs" onClick={() => { setIssuedCred(null); setPairingQrUrl(null); setPairingClaimed(false); }}>
+                  {pairingClaimed ? 'Done' : 'Dismiss'}
                 </Button>
               </div>
 
-              <div className="grid sm:grid-cols-[auto,1fr] gap-5 items-center">
-                {pairingQrUrl && (
-                  <div className="mx-auto sm:mx-0 rounded-xl border bg-white p-3 text-center space-y-1.5 shadow-sm">
-                    <img src={pairingQrUrl} alt={`Pairing QR for ${issuedCred.name}`} className="h-40 w-40 mx-auto" />
-                    <div className="text-[11px] font-medium text-muted-foreground">Scan with device camera</div>
-                  </div>
-                )}
+              {!pairingClaimed && (
+                <>
+                  <div className="grid sm:grid-cols-[auto,1fr] gap-5 items-center">
+                    {pairingQrUrl && (
+                      <div className="mx-auto sm:mx-0 rounded-xl border bg-white p-3 text-center space-y-1.5 shadow-sm">
+                        <img src={pairingQrUrl} alt={`Pairing QR for ${issuedCred.name}`} className={cn('h-40 w-40 mx-auto', codeExpired && 'opacity-30')} />
+                        <div className="text-[11px] font-medium text-muted-foreground">Scan with device camera</div>
+                      </div>
+                    )}
 
-                <div className="space-y-3 text-center sm:text-left">
-                  <div>
-                    <div className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-                      6-Digit Pairing Code
+                    <div className="space-y-3 text-center sm:text-left">
+                      <div>
+                        <div className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                          6-Digit Pairing Code
+                        </div>
+                        <div className="mt-1 inline-flex items-center gap-3 rounded-xl border bg-white px-4 py-2.5 shadow-sm">
+                          <span className={cn('font-mono-num text-3xl font-bold tracking-[0.22em]', codeExpired ? 'line-through text-muted-foreground' : 'text-primary')}>
+                            {issuedCred.pairing_code.slice(0, 3)} {issuedCred.pairing_code.slice(3)}
+                          </span>
+                          <Button
+                            size="icon"
+                            variant="ghost"
+                            className="h-8 w-8"
+                            onClick={() => {
+                              navigator.clipboard.writeText(issuedCred.pairing_code);
+                              toast.success('6-digit code copied');
+                            }}
+                            aria-label="Copy 6-digit pairing code"
+                          >
+                            <Copy className="h-4 w-4" />
+                          </Button>
+                        </div>
+                      </div>
+
+                      <p className="text-xs text-muted-foreground leading-relaxed">
+                        On the tablet, open <strong>/login</strong> and type those 6 digits — it pairs automatically as soon as the last digit is entered. Or scan the QR.
+                      </p>
+
+                      {['localhost', '127.0.0.1'].includes(window.location.hostname) && (
+                        <p className="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-1.5">
+                          Tip: You are on localhost — scan the QR from your live Vercel URL, or enter the 6-digit code manually.
+                        </p>
+                      )}
+
+                      <div className="flex flex-wrap justify-center sm:justify-start gap-2 pt-1">
+                        {codeExpired ? (
+                          <Button
+                            size="sm"
+                            className="gap-1.5"
+                            onClick={() => {
+                              const found = devices.find((d) => d.id === issuedCred.device_id);
+                              if (found) void handleReissueCode(found);
+                            }}
+                          >
+                            <RefreshCw className="h-3.5 w-3.5" /> Generate Fresh Code
+                          </Button>
+                        ) : (
+                          <>
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              className="gap-1.5 bg-white"
+                              onClick={() => {
+                                const url = `${window.location.origin}/pair/${issuedCred.pairing_code}`;
+                                navigator.clipboard.writeText(url);
+                                toast.success('Pairing link copied');
+                              }}
+                            >
+                              <Link2 className="h-3.5 w-3.5" /> Copy Link
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              className="gap-1.5 bg-white"
+                              onClick={() => handleSharePairingLink(issuedCred.pairing_code, issuedCred.name)}
+                            >
+                              <Share2 className="h-3.5 w-3.5" /> Share
+                            </Button>
+                            <Button
+                              size="sm"
+                              className="gap-1.5"
+                              onClick={() => {
+                                savePairedDevice({
+                                  device_id: issuedCred.device_id,
+                                  device_token: issuedCred.device_token,
+                                  device_name: issuedCred.name,
+                                  station: issuedCred.station,
+                                  paired_at: new Date().toISOString(),
+                                });
+                                window.dispatchEvent(new CustomEvent('la-drizzle:session-changed'));
+                                setPairingClaimed(true);
+                                toast.success(`This browser is now paired as ${issuedCred.name}!`);
+                              }}
+                            >
+                              <KeyRound className="h-3.5 w-3.5" /> Pair This Browser
+                            </Button>
+                          </>
+                        )}
+                      </div>
                     </div>
-                    <div className="mt-1 inline-flex items-center gap-3 rounded-xl border bg-white px-4 py-2.5 shadow-sm">
-                      <span className="font-mono-num text-3xl font-bold tracking-[0.22em] text-primary">
-                        {issuedCred.pairing_code.slice(0, 3)} {issuedCred.pairing_code.slice(3)}
-                      </span>
-                      <Button
-                        size="icon"
-                        variant="ghost"
-                        className="h-8 w-8"
-                        onClick={() => {
-                          navigator.clipboard.writeText(issuedCred.pairing_code);
-                          toast.success('6-digit code copied');
-                        }}
-                        aria-label="Copy 6-digit pairing code"
-                      >
-                        <Copy className="h-4 w-4" />
-                      </Button>
+                  </div>
+
+                  <details className="rounded-lg border bg-white/70 px-3 py-2 text-xs">
+                    <summary className="cursor-pointer font-medium text-muted-foreground flex items-center gap-1.5 select-none">
+                      <ChevronDown className="h-3.5 w-3.5" /> Advanced: manual Device ID &amp; Token fallback
+                    </summary>
+                    <div className="grid sm:grid-cols-2 gap-2 pt-2.5">
+                      <div className="rounded-lg bg-white border p-2 flex items-center justify-between gap-2">
+                        <div className="truncate font-mono text-[11px]">{issuedCred.device_id}</div>
+                        <Button size="icon" variant="ghost" className="h-7 w-7 shrink-0" onClick={() => { navigator.clipboard.writeText(issuedCred.device_id); toast.success('Device ID copied'); }}>
+                          <Copy className="h-3.5 w-3.5" />
+                        </Button>
+                      </div>
+                      <div className="rounded-lg bg-white border p-2 flex items-center justify-between gap-2">
+                        <div className="truncate font-mono text-[11px]">{issuedCred.device_token}</div>
+                        <Button size="icon" variant="ghost" className="h-7 w-7 shrink-0" onClick={() => { navigator.clipboard.writeText(issuedCred.device_token); toast.success('Device Token copied'); }}>
+                          <Copy className="h-3.5 w-3.5" />
+                        </Button>
+                      </div>
                     </div>
-                  </div>
-
-                  <p className="text-xs text-muted-foreground leading-relaxed">
-                    On the target tablet or terminal, open <strong>/login → Pair Device</strong> and enter the 6-digit code — or scan the QR / open the pairing link directly.
-                  </p>
-
-                  {['localhost', '127.0.0.1'].includes(window.location.hostname) && (
-                    <p className="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-1.5">
-                      Tip: You are on localhost — another device should scan the QR from your deployed app URL, or enter the 6-digit code manually.
-                    </p>
-                  )}
-
-                  <div className="flex flex-wrap justify-center sm:justify-start gap-2 pt-1">
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      className="gap-1.5 bg-white"
-                      onClick={() => {
-                        const url = `${window.location.origin}/pair/${issuedCred.pairing_code}`;
-                        navigator.clipboard.writeText(url);
-                        toast.success('Pairing link copied');
-                      }}
-                    >
-                      <Link2 className="h-3.5 w-3.5" /> Copy Pairing Link
-                    </Button>
-                    <Button
-                      size="sm"
-                      className="gap-1.5"
-                      onClick={() => {
-                        savePairedDevice({
-                          device_id: issuedCred.device_id,
-                          device_token: issuedCred.device_token,
-                          device_name: issuedCred.name,
-                          station: issuedCred.station,
-                          paired_at: new Date().toISOString(),
-                        });
-                        window.dispatchEvent(new CustomEvent('la-drizzle:session-changed'));
-                        toast.success(`This browser is now paired as ${issuedCred.name}!`);
-                      }}
-                    >
-                      <KeyRound className="h-3.5 w-3.5" /> Pair This Browser Directly
-                    </Button>
-                  </div>
-                </div>
-              </div>
-
-              <details className="rounded-lg border bg-white/70 px-3 py-2 text-xs">
-                <summary className="cursor-pointer font-medium text-muted-foreground flex items-center gap-1.5 select-none">
-                  <ChevronDown className="h-3.5 w-3.5" /> Advanced: manual Device ID &amp; Token fallback
-                </summary>
-                <div className="grid sm:grid-cols-2 gap-2 pt-2.5">
-                  <div className="rounded-lg bg-white border p-2 flex items-center justify-between gap-2">
-                    <div className="truncate font-mono text-[11px]">{issuedCred.device_id}</div>
-                    <Button size="icon" variant="ghost" className="h-7 w-7 shrink-0" onClick={() => { navigator.clipboard.writeText(issuedCred.device_id); toast.success('Device ID copied'); }}>
-                      <Copy className="h-3.5 w-3.5" />
-                    </Button>
-                  </div>
-                  <div className="rounded-lg bg-white border p-2 flex items-center justify-between gap-2">
-                    <div className="truncate font-mono text-[11px]">{issuedCred.device_token}</div>
-                    <Button size="icon" variant="ghost" className="h-7 w-7 shrink-0" onClick={() => { navigator.clipboard.writeText(issuedCred.device_token); toast.success('Device Token copied'); }}>
-                      <Copy className="h-3.5 w-3.5" />
-                    </Button>
-                  </div>
-                </div>
-              </details>
+                  </details>
+                </>
+              )}
             </div>
           )}
 
@@ -544,7 +824,7 @@ export function AdminStaffDevices() {
                   <th className="px-4 py-3 text-left">Station</th>
                   <th className="px-4 py-3 text-left">Last Seen</th>
                   <th className="px-4 py-3 text-left">Status</th>
-                  <th className="px-4 py-3 text-right">Action</th>
+                  <th className="px-4 py-3 text-right">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y">
@@ -555,20 +835,34 @@ export function AdminStaffDevices() {
                     </td>
                     <td className="px-4 py-3 uppercase text-xs font-semibold">{d.station}</td>
                     <td className="px-4 py-3 text-xs text-muted-foreground">
-                      {d.last_seen_at ? format(new Date(d.last_seen_at), 'dd MMM, HH:mm') : 'Never'}
+                      {d.last_seen_at ? format(new Date(d.last_seen_at), 'dd MMM, HH:mm') : 'Not yet used'}
                     </td>
                     <td className="px-4 py-3">
                       <span className={cn('rounded-full px-2 py-0.5 text-[10px] font-bold uppercase', d.is_active ? 'bg-emerald-500/15 text-emerald-800' : 'bg-destructive/15 text-destructive')}>
                         {d.is_active ? 'Active' : 'Suspended'}
                       </span>
                     </td>
-                    <td className="px-4 py-3 text-right">
+                    <td className="px-4 py-3 text-right space-x-1.5 whitespace-nowrap">
+                      {d.is_active && (
+                        <Button
+                          size="sm"
+                          variant="default"
+                          className="h-7 text-xs gap-1"
+                          disabled={reissuingId === d.id}
+                          onClick={() => handleReissueCode(d)}
+                        >
+                          <QrCode className="h-3 w-3" /> {reissuingId === d.id ? 'Generating…' : 'New 6-Digit Code'}
+                        </Button>
+                      )}
                       <Button size="sm" variant="outline" className="h-7 text-xs" onClick={() => handleToggleDevice(d)}>
                         {d.is_active ? 'Suspend' : 'Restore'}
                       </Button>
                     </td>
                   </tr>
                 ))}
+                {devices.length === 0 && (
+                  <tr><td colSpan={5} className="p-8 text-center text-muted-foreground">No devices yet. Use the Quick Pair buttons above to add your first tablet or screen.</td></tr>
+                )}
               </tbody>
             </table>
           </div>
