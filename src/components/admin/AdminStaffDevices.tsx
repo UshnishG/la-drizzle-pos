@@ -82,7 +82,7 @@ export function AdminStaffDevices() {
     });
     if (error) toast.error(error.message);
     else {
-      toast.success(`Invited ${invEmail.trim().toLowerCase()} — they can now sign in via Admin Email OTP`);
+      toast.success(`Invited ${invEmail.trim().toLowerCase()} — once created in Supabase Auth, they can sign in with Email & Password`);
       setInvEmail('');
       setInvName('');
       queryClient.invalidateQueries({ queryKey: ['admin-invitations'] });
@@ -605,7 +605,7 @@ export function AdminStaffDevices() {
             <div className="pos-surface p-4 space-y-2.5">
               <h3 className="font-display text-lg font-semibold">Admin Invitations ({adminInvites.length})</h3>
               {adminInvites.length === 0 ? (
-                <p className="text-xs text-muted-foreground py-4">No invitations sent yet. Invited emails can register via Admin Email OTP on /login.</p>
+                <p className="text-xs text-muted-foreground py-4">No invitations sent yet. Invited emails gain Admin access automatically on their first Email &amp; Password sign-in.</p>
               ) : (
                 adminInvites.map((inv) => (
                   <div key={inv.id} className="flex items-center justify-between rounded-lg border p-3 text-xs gap-2">

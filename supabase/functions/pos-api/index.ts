@@ -64,32 +64,6 @@ Deno.serve(async (req: Request) => {
       return ok({ provisioned: true, user_id: body.user_id });
     }
 
-    // Invite-only Admin Email OTP (creates Auth user ONLY if email has a pending admin_invitations row)
-    if (action === 'admin/invite/request-otp' && req.method === 'POST') {
-      const rl = checkRateLimit(`admin-otp:${ip}`, 8, 10 * 60 * 1000);
-      if (!rl.allowed) return fail(`Too many requests. Try again in ${rl.retryAfterSec}s.`, 429);
-
-      const body = await parseBody<{ email?: string; redirect_to?: string }>(req);
-      const email = (body.email ?? '').trim().toLowerCase();
-      if (!email || !email.includes('@')) return fail('Enter a valid email address', 400);
-
-      const { data: invited, error: invErr } = await service.rpc('pos_check_admin_invite_exists', { p_email: email });
-      if (invErr) return fail(invErr.message, 500);
-      if (!invited) {
-        return fail('This email is not registered or invited as an Administrator. Ask an existing Admin to invite you first.', 403, 'NOT_INVITED');
-      }
-
-      const { error: otpErr } = await service.auth.signInWithOtp({
-        email,
-        options: {
-          shouldCreateUser: true,
-          ...(body.redirect_to ? { emailRedirectTo: body.redirect_to } : {}),
-        },
-      });
-      if (otpErr) return fail(otpErr.message, 400);
-      return ok({ sent: true, invited: true });
-    }
-
     // -----------------------------------------------------------------------
     // 2. PUBLIC STAFF SELF-REGISTRATION REQUEST (NEVER AUTO-APPROVED)
     // -----------------------------------------------------------------------

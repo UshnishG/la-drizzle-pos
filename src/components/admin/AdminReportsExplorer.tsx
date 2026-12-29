@@ -387,7 +387,7 @@ export function AdminSettingsPanel({ settings }: { settings: RestaurantSettings 
         <div>
           <h3 className="font-display text-lg font-semibold">Set / Change Admin Password</h3>
           <p className="text-xs text-muted-foreground">
-            Set a password for your signed-in Admin account so you can log in with Email &amp; Password anytime (without waiting for an email OTP/link).
+            Change the password for your signed-in Admin account.
           </p>
         </div>
         <div className="grid sm:grid-cols-2 gap-3">

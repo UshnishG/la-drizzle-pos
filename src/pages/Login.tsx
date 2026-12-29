@@ -3,7 +3,6 @@ import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { supabase, isSupabaseConfigured } from '@/integrations/supabase/client';
 import { useAuth } from '@/hooks/useAuth';
 import {
-  callPosApi,
   claimDevicePairingCode,
   clearPairedDevice,
   getPairedDevice,
@@ -22,12 +21,10 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { toast } from 'sonner';
 import {
   AlertTriangle,
-  ArrowLeft,
   ChefHat,
   Delete,
   KeyRound,
   Loader2,
-  MailCheck,
   MonitorSmartphone,
   ShieldCheck,
   UserCheck,
@@ -53,13 +50,9 @@ export default function Login() {
   const [staffCode, setStaffCode] = useState('');
   const [staffSubmitting, setStaffSubmitting] = useState(false);
 
-  // Admin auth state (Password OR Email OTP / Magic Link)
-  const [adminMode, setAdminMode] = useState<'password' | 'otp'>('password');
+  // Admin auth state (Email & Password only)
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [otpToken, setOtpToken] = useState('');
-  const [otpSent, setOtpSent] = useState(false);
-  const [resendCooldown, setResendCooldown] = useState(0);
   const [adminSubmitting, setAdminSubmitting] = useState(false);
 
   // Device pairing state (default: 6-digit single-use code)
@@ -70,12 +63,6 @@ export default function Login() {
   const [pairToken, setPairToken] = useState('');
   const [pairName, setPairName] = useState('');
   const [pairStation, setPairStation] = useState<TerminalStation>('staff');
-
-  useEffect(() => {
-    if (resendCooldown <= 0) return;
-    const id = setInterval(() => setResendCooldown((s) => Math.max(0, s - 1)), 1000);
-    return () => clearInterval(id);
-  }, [resendCooldown]);
 
   useEffect(() => {
     if (loading) return;
@@ -183,92 +170,6 @@ export default function Login() {
     }
   }
 
-  async function handleSendOtp(e?: React.FormEvent) {
-    e?.preventDefault();
-    if (!isSupabaseConfigured) {
-      toast.error('Supabase environment variables are not configured.');
-      return;
-    }
-    const cleanEmail = email.trim().toLowerCase();
-    if (!cleanEmail || !cleanEmail.includes('@')) {
-      toast.error('Enter a valid administrator email address.');
-      return;
-    }
-    setAdminSubmitting(true);
-    try {
-      const { error } = await supabase.auth.signInWithOtp({
-        email: cleanEmail,
-        options: {
-          shouldCreateUser: false,
-          emailRedirectTo: `${window.location.origin}/admin`,
-        },
-      });
-      if (error) {
-        // Not yet in auth.users — check securely if this email has a pending Admin invitation
-        const msg = error.message.toLowerCase();
-        if (msg.includes('signups not allowed') || msg.includes('user not found') || msg.includes('invalid')) {
-          await callPosApi('admin/invite/request-otp', {
-            method: 'POST',
-            skipAuth: true,
-            body: {
-              email: cleanEmail,
-              redirect_to: `${window.location.origin}/admin`,
-            },
-          });
-        } else {
-          throw error;
-        }
-      }
-      setOtpSent(true);
-      setOtpToken('');
-      setResendCooldown(60);
-      toast.success(`One-time sign-in code sent to ${cleanEmail}`);
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Could not send OTP code');
-    } finally {
-      setAdminSubmitting(false);
-    }
-  }
-
-  async function handleVerifyOtp(e?: React.FormEvent) {
-    e?.preventDefault();
-    const cleanEmail = email.trim().toLowerCase();
-    const code = otpToken.trim();
-    if (code.length < 6) {
-      toast.error('Enter the 6-digit code from your email.');
-      return;
-    }
-    setAdminSubmitting(true);
-    try {
-      const { data, error } = await supabase.auth.verifyOtp({
-        email: cleanEmail,
-        token: code,
-        type: 'email',
-      });
-      if (error) throw error;
-      if (!data.user) throw new Error('Verification succeeded without a user session.');
-
-      // Accept pending Admin invite (if any) and verify 'owner' role strictly in database
-      const { data: accepted, error: roleErr } = await supabase.rpc('pos_accept_admin_invite');
-      if (roleErr) {
-        await supabase.auth.signOut();
-        throw roleErr;
-      }
-      if (!accepted) {
-        await supabase.auth.signOut();
-        throw new Error('This account does not have Administrator access. Staff should use their code on a paired device.');
-      }
-
-      toast.success('Signed in as Administrator');
-      await refreshAuth();
-      navigate('/admin', { replace: true });
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Invalid or expired OTP code');
-    } finally {
-      setAdminSubmitting(false);
-    }
-  }
-
   async function handlePairByCode(e?: React.FormEvent) {
     e?.preventDefault();
     const clean = pairCode.replace(/\D/g, '');
@@ -341,7 +242,7 @@ export default function Login() {
             Crafted for the floor, the pass &amp; the bar.
           </h1>
           <p className="max-w-md text-sm leading-relaxed text-[#FAF7F2]/65">
-            Passwordless Admin Email OTP, code-only staff sign-in on authorized devices, real-time KOT &amp; BOT routing, unique table QR menus, liquor bottle tracking, and audited financial ledgers.
+            Email &amp; password Admin controls, code-only staff sign-in on authorized devices, real-time KOT &amp; BOT routing, unique table QR menus, liquor bottle tracking, and audited financial ledgers.
           </p>
 
           <div className="grid grid-cols-3 gap-3 pt-4">
@@ -357,7 +258,7 @@ export default function Login() {
             </div>
             <div className="rounded-xl border border-white/10 bg-white/[0.04] p-3.5">
               <ShieldCheck className="h-4 w-4 text-emerald-400 mb-2" />
-              <div className="text-xs font-semibold">Email OTP Admin</div>
+              <div className="text-xs font-semibold">Protected Admin</div>
               <div className="text-[11px] text-white/50 mt-0.5">Role-enforced RLS</div>
             </div>
           </div>
@@ -497,144 +398,55 @@ export default function Login() {
                 </div>
               </TabsContent>
 
-              {/* TAB 2: ADMIN PASSWORD OR EMAIL OTP LOGIN */}
+              {/* TAB 2: ADMIN EMAIL & PASSWORD LOGIN */}
               <TabsContent value="admin" className="space-y-4 mt-0">
-                <div className="flex items-start justify-between gap-2">
-                  <div>
-                    <h2 className="font-display text-2xl font-semibold">
-                      {adminMode === 'otp' && otpSent ? 'Verify One-Time Code' : 'Administrator Login'}
-                    </h2>
-                    <p className="text-xs text-muted-foreground mt-1">
-                      {adminMode === 'password'
-                        ? 'Sign in with your Admin email & password.'
-                        : otpSent
-                        ? `Enter the 6-digit OTP (or click the link) sent to ${email.trim().toLowerCase()}.`
-                        : 'Sign in with a one-time email code (also for newly invited Admins).'}
-                    </p>
+                <div>
+                  <h2 className="font-display text-2xl font-semibold">Administrator Login</h2>
+                  <p className="text-xs text-muted-foreground mt-1">
+                    Sign in with your Admin email &amp; password.
+                  </p>
+                </div>
+
+                <form onSubmit={handlePasswordLogin} className="space-y-4">
+                  <div className="space-y-1.5">
+                    <Label htmlFor="admin-email-pw">Admin Email</Label>
+                    <Input
+                      id="admin-email-pw"
+                      type="email"
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                      placeholder="owner@ladrizzle.com"
+                      required
+                      className="h-11"
+                    />
                   </div>
-                </div>
-
-                {/* Password / Email OTP toggle */}
-                <div className="grid grid-cols-2 rounded-lg bg-muted p-1 gap-1 text-xs">
-                  <button
-                    type="button"
-                    onClick={() => { setAdminMode('password'); setOtpSent(false); }}
-                    className={`rounded-md py-1.5 font-semibold transition-colors ${adminMode === 'password' ? 'bg-card text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'}`}
-                  >
-                    Email &amp; Password
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setAdminMode('otp')}
-                    className={`rounded-md py-1.5 font-semibold transition-colors ${adminMode === 'otp' ? 'bg-card text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'}`}
-                  >
-                    Email OTP
-                  </button>
-                </div>
-
-                {adminMode === 'password' ? (
-                  <form onSubmit={handlePasswordLogin} className="space-y-4">
-                    <div className="space-y-1.5">
-                      <Label htmlFor="admin-email-pw">Admin Email</Label>
-                      <Input
-                        id="admin-email-pw"
-                        type="email"
-                        value={email}
-                        onChange={(e) => setEmail(e.target.value)}
-                        placeholder="owner@ladrizzle.com"
-                        required
-                        className="h-11"
-                      />
-                    </div>
-                    <div className="space-y-1.5">
-                      <div className="flex items-center justify-between">
-                        <Label htmlFor="admin-password">Password</Label>
-                        <button
-                          type="button"
-                          onClick={handleForgotPassword}
-                          disabled={adminSubmitting}
-                          className="text-[11px] font-medium text-primary hover:underline"
-                        >
-                          Forgot password?
-                        </button>
-                      </div>
-                      <Input
-                        id="admin-password"
-                        type="password"
-                        value={password}
-                        onChange={(e) => setPassword(e.target.value)}
-                        placeholder="••••••••"
-                        required
-                        className="h-11"
-                      />
-                    </div>
-                    <Button type="submit" disabled={adminSubmitting} className="w-full h-11 text-sm font-semibold">
-                      {adminSubmitting && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-                      Sign In as Admin
-                    </Button>
-                  </form>
-                ) : !otpSent ? (
-                  <form onSubmit={handleSendOtp} className="space-y-4">
-                    <div className="space-y-1.5">
-                      <Label htmlFor="admin-email">Admin Email Address</Label>
-                      <Input
-                        id="admin-email"
-                        type="email"
-                        value={email}
-                        onChange={(e) => setEmail(e.target.value)}
-                        placeholder="owner@ladrizzle.com"
-                        required
-                        className="h-11"
-                      />
-                    </div>
-
-                    <Button type="submit" disabled={adminSubmitting} className="w-full h-11 text-sm font-semibold gap-2">
-                      {adminSubmitting ? <Loader2 className="h-4 w-4 animate-spin" /> : <MailCheck className="h-4 w-4" />}
-                      Send OTP Code
-                    </Button>
-                  </form>
-                ) : (
-                  <form onSubmit={handleVerifyOtp} className="space-y-4">
-                    <div className="flex flex-col items-center gap-3 py-2">
-                      <InputOTP maxLength={6} value={otpToken} onChange={setOtpToken}>
-                        <InputOTPGroup>
-                          <InputOTPSlot index={0} className="h-12 w-11 text-lg font-mono-num" />
-                          <InputOTPSlot index={1} className="h-12 w-11 text-lg font-mono-num" />
-                          <InputOTPSlot index={2} className="h-12 w-11 text-lg font-mono-num" />
-                          <InputOTPSlot index={3} className="h-12 w-11 text-lg font-mono-num" />
-                          <InputOTPSlot index={4} className="h-12 w-11 text-lg font-mono-num" />
-                          <InputOTPSlot index={5} className="h-12 w-11 text-lg font-mono-num" />
-                        </InputOTPGroup>
-                      </InputOTP>
-                    </div>
-
-                    <Button type="submit" disabled={adminSubmitting || otpToken.length < 6} className="w-full h-11 text-sm font-semibold">
-                      {adminSubmitting && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-                      Verify &amp; Sign In
-                    </Button>
-
-                    <div className="flex items-center justify-between text-xs pt-1">
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between">
+                      <Label htmlFor="admin-password">Password</Label>
                       <button
                         type="button"
-                        onClick={() => {
-                          setOtpSent(false);
-                          setOtpToken('');
-                        }}
-                        className="inline-flex items-center gap-1 text-muted-foreground hover:text-foreground"
+                        onClick={handleForgotPassword}
+                        disabled={adminSubmitting}
+                        className="text-[11px] font-medium text-primary hover:underline"
                       >
-                        <ArrowLeft className="h-3.5 w-3.5" /> Change email
-                      </button>
-                      <button
-                        type="button"
-                        disabled={resendCooldown > 0 || adminSubmitting}
-                        onClick={() => handleSendOtp()}
-                        className="font-semibold text-primary hover:underline disabled:text-muted-foreground disabled:no-underline"
-                      >
-                        {resendCooldown > 0 ? `Resend in ${resendCooldown}s` : 'Resend code'}
+                        Forgot password?
                       </button>
                     </div>
-                  </form>
-                )}
+                    <Input
+                      id="admin-password"
+                      type="password"
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      placeholder="••••••••"
+                      required
+                      className="h-11"
+                    />
+                  </div>
+                  <Button type="submit" disabled={adminSubmitting} className="w-full h-11 text-sm font-semibold">
+                    {adminSubmitting && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                    Sign In as Admin
+                  </Button>
+                </form>
               </TabsContent>
 
               {/* TAB 3: KITCHEN / BAR STATION */}

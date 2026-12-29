@@ -24,7 +24,7 @@ export interface AuthState {
 
 /**
  * Unified real authentication hook:
- * - Admin logs in with email/password or Email OTP via Supabase Auth (verified against public.user_roles role = 'owner').
+ * - Admin logs in with email & password via Supabase Auth (verified against public.user_roles role = 'owner').
  * - Staff enters only their admin-assigned code (e.g. S01) on a paired device (no PIN/password).
  * - Kitchen and Bar operate as paired preparation terminals.
  * No fake localStorage roles or hardcoded sessions exist.
@@ -55,7 +55,7 @@ export function useAuth(): AuthState {
         setIsAdmin(true);
         return true;
       }
-      // If user signed in via invited Email OTP / Magic Link, auto-accept pending Admin invitation
+      // Auto-accept pending Admin invitation for this verified account if present
       const { data: accepted, error: accErr } = await supabase.rpc('pos_accept_admin_invite');
       if (reqId !== roleReqRef.current) return false;
       const ok = !accErr && Boolean(accepted);
@@ -94,7 +94,7 @@ export function useAuth(): AuthState {
 
     // Never await Supabase DB/RPC calls directly inside onAuthStateChange:
     // supabase-js holds its internal auth lock while running the callback,
-    // so calling supabase.from()/rpc() synchronously here deadlocks signInWithPassword & verifyOtp.
+    // so calling supabase.from()/rpc() synchronously here deadlocks signInWithPassword.
     const { data: sub } = supabase.auth.onAuthStateChange((_event, session) => {
       const u = session?.user ?? null;
       setUser(u);
