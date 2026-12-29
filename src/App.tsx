@@ -13,6 +13,7 @@ import Bar from './pages/Bar';
 import Billing from './pages/Billing';
 import Admin from './pages/Admin';
 import GuestQR from './pages/GuestQR';
+import PairDevice from './pages/PairDevice';
 import NotFound from './pages/NotFound';
 
 const queryClient = new QueryClient({
@@ -33,6 +34,7 @@ const App = () => (
           <Route path="/login" element={<Login />} />
           <Route path="/signup" element={<Signup />} />
           <Route path="/q/:qrToken" element={<GuestQR />} />
+          <Route path="/pair/:code" element={<PairDevice />} />
 
           {/* Strictly Admin (Supabase Auth role = 'owner') */}
           <Route

@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import QRCode from 'qrcode';
 import { supabase } from '@/integrations/supabase/client';
 import { savePairedDevice } from '@/lib/posApi';
 import type { PosDevice, PosSession, StaffMember, StaffRegistrationRequest, TerminalStation } from '@/types/database';
@@ -13,10 +14,13 @@ import { toast } from 'sonner';
 import { format } from 'date-fns';
 import {
   Check,
+  ChevronDown,
   Copy,
   KeyRound,
+  Link2,
   MonitorSmartphone,
   Plus,
+  QrCode,
   ShieldBan,
   UserCheck,
   UserPlus,
@@ -36,7 +40,16 @@ export function AdminStaffDevices() {
   // Device pairing
   const [pairName, setPairName] = useState('');
   const [pairStation, setPairStation] = useState<TerminalStation>('staff');
-  const [issuedCred, setIssuedCred] = useState<{ device_id: string; device_token: string; name: string; station: TerminalStation } | null>(null);
+  const [issuedCred, setIssuedCred] = useState<{
+    device_id: string;
+    device_token: string;
+    pairing_code: string;
+    expires_at: string;
+    name: string;
+    station: TerminalStation;
+  } | null>(null);
+  const [pairingQrUrl, setPairingQrUrl] = useState<string | null>(null);
+  const [pairingBusy, setPairingBusy] = useState(false);
 
   // Admin invitations
   const [invEmail, setInvEmail] = useState('');
@@ -225,19 +238,38 @@ export function AdminStaffDevices() {
       toast.error('Enter a device name');
       return;
     }
-    const { data, error } = await supabase.rpc('pos_pair_device', {
-      p_name: pairName.trim(),
-      p_station: pairStation,
-    });
-    if (error) {
-      toast.error(error.message);
-      return;
+    setPairingBusy(true);
+    try {
+      const { data, error } = await supabase.rpc('pos_pair_device_easy', {
+        p_name: pairName.trim(),
+        p_station: pairStation,
+      });
+      if (error) {
+        toast.error(error.message);
+        return;
+      }
+      const res = data as {
+        device_id: string;
+        device_token: string;
+        pairing_code: string;
+        expires_at: string;
+        name: string;
+        station: TerminalStation;
+      };
+      const pairUrl = `${window.location.origin}/pair/${res.pairing_code}`;
+      try {
+        const qr = await QRCode.toDataURL(pairUrl, { width: 220, margin: 1 });
+        setPairingQrUrl(qr);
+      } catch {
+        setPairingQrUrl(null);
+      }
+      setIssuedCred(res);
+      setPairName('');
+      toast.success('Ready to pair! Scan the QR or enter the 6-digit code on the device.');
+      queryClient.invalidateQueries({ queryKey: ['admin-devices'] });
+    } finally {
+      setPairingBusy(false);
     }
-    const res = data as { device_id: string; device_token: string };
-    setIssuedCred({ ...res, name: pairName.trim(), station: pairStation });
-    setPairName('');
-    toast.success('Device paired! Copy the one-time token now.');
-    queryClient.invalidateQueries({ queryKey: ['admin-devices'] });
   }
 
   async function handleToggleDevice(dev: PosDevice) {
@@ -383,49 +415,124 @@ export function AdminStaffDevices() {
                 </SelectContent>
               </Select>
             </div>
-            <Button type="submit" className="gap-1.5"><KeyRound className="h-4 w-4" /> Pair Device</Button>
+            <Button type="submit" disabled={pairingBusy} className="gap-1.5"><QrCode className="h-4 w-4" /> Generate Pairing Code</Button>
           </form>
 
           {issuedCred && (
-            <div className="rounded-xl border-2 border-amber-500/50 bg-amber-50 p-4 space-y-3 text-xs">
-              <div className="font-semibold text-amber-950 text-sm">
-                One-Time Pairing Credentials for “{issuedCred.name}” ({issuedCred.station.toUpperCase()})
-              </div>
-              <p className="text-amber-900">
-                Copy and store these on the authorized terminal device. The token is stored only as a SHA-256 digest and cannot be viewed again.
-              </p>
-              <div className="grid sm:grid-cols-2 gap-2">
-                <div className="rounded-lg bg-white border p-2 flex items-center justify-between gap-2">
-                  <div className="truncate font-mono">{issuedCred.device_id}</div>
-                  <Button size="icon" variant="ghost" className="h-7 w-7 shrink-0" onClick={() => { navigator.clipboard.writeText(issuedCred.device_id); toast.success('Device ID copied'); }}>
-                    <Copy className="h-3.5 w-3.5" />
-                  </Button>
+            <div className="rounded-xl border-2 border-primary/30 bg-primary/[0.03] p-5 space-y-4">
+              <div className="flex flex-wrap items-start justify-between gap-2">
+                <div>
+                  <div className="font-display text-lg font-semibold text-foreground">
+                    Pair “{issuedCred.name}” ({issuedCred.station.toUpperCase()})
+                  </div>
+                  <p className="text-xs text-muted-foreground mt-0.5">
+                    Single-use pairing · expires at{' '}
+                    <span className="font-mono-num font-semibold text-foreground">
+                      {format(new Date(issuedCred.expires_at), 'HH:mm')}
+                    </span>{' '}
+                    (15 min)
+                  </p>
                 </div>
-                <div className="rounded-lg bg-white border p-2 flex items-center justify-between gap-2">
-                  <div className="truncate font-mono">{issuedCred.device_token}</div>
-                  <Button size="icon" variant="ghost" className="h-7 w-7 shrink-0" onClick={() => { navigator.clipboard.writeText(issuedCred.device_token); toast.success('Device Token copied'); }}>
-                    <Copy className="h-3.5 w-3.5" />
-                  </Button>
-                </div>
-              </div>
-              <div className="flex gap-2">
-                <Button
-                  size="sm"
-                  onClick={() => {
-                    savePairedDevice({
-                      device_id: issuedCred.device_id,
-                      device_token: issuedCred.device_token,
-                      device_name: issuedCred.name,
-                      station: issuedCred.station,
-                      paired_at: new Date().toISOString(),
-                    });
-                    toast.success('This browser is now paired!');
-                  }}
-                >
-                  Pair This Browser Directly
+                <Button size="sm" variant="ghost" className="h-7 text-xs" onClick={() => { setIssuedCred(null); setPairingQrUrl(null); }}>
+                  Dismiss
                 </Button>
-                <Button size="sm" variant="outline" onClick={() => setIssuedCred(null)}>Dismiss</Button>
               </div>
+
+              <div className="grid sm:grid-cols-[auto,1fr] gap-5 items-center">
+                {pairingQrUrl && (
+                  <div className="mx-auto sm:mx-0 rounded-xl border bg-white p-3 text-center space-y-1.5 shadow-sm">
+                    <img src={pairingQrUrl} alt={`Pairing QR for ${issuedCred.name}`} className="h-40 w-40 mx-auto" />
+                    <div className="text-[11px] font-medium text-muted-foreground">Scan with device camera</div>
+                  </div>
+                )}
+
+                <div className="space-y-3 text-center sm:text-left">
+                  <div>
+                    <div className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                      6-Digit Pairing Code
+                    </div>
+                    <div className="mt-1 inline-flex items-center gap-3 rounded-xl border bg-white px-4 py-2.5 shadow-sm">
+                      <span className="font-mono-num text-3xl font-bold tracking-[0.22em] text-primary">
+                        {issuedCred.pairing_code.slice(0, 3)} {issuedCred.pairing_code.slice(3)}
+                      </span>
+                      <Button
+                        size="icon"
+                        variant="ghost"
+                        className="h-8 w-8"
+                        onClick={() => {
+                          navigator.clipboard.writeText(issuedCred.pairing_code);
+                          toast.success('6-digit code copied');
+                        }}
+                        aria-label="Copy 6-digit pairing code"
+                      >
+                        <Copy className="h-4 w-4" />
+                      </Button>
+                    </div>
+                  </div>
+
+                  <p className="text-xs text-muted-foreground leading-relaxed">
+                    On the target tablet or terminal, open <strong>/login → Pair Device</strong> and enter the 6-digit code — or scan the QR / open the pairing link directly.
+                  </p>
+
+                  {['localhost', '127.0.0.1'].includes(window.location.hostname) && (
+                    <p className="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-1.5">
+                      Tip: You are on localhost — another device should scan the QR from your deployed app URL, or enter the 6-digit code manually.
+                    </p>
+                  )}
+
+                  <div className="flex flex-wrap justify-center sm:justify-start gap-2 pt-1">
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      className="gap-1.5 bg-white"
+                      onClick={() => {
+                        const url = `${window.location.origin}/pair/${issuedCred.pairing_code}`;
+                        navigator.clipboard.writeText(url);
+                        toast.success('Pairing link copied');
+                      }}
+                    >
+                      <Link2 className="h-3.5 w-3.5" /> Copy Pairing Link
+                    </Button>
+                    <Button
+                      size="sm"
+                      className="gap-1.5"
+                      onClick={() => {
+                        savePairedDevice({
+                          device_id: issuedCred.device_id,
+                          device_token: issuedCred.device_token,
+                          device_name: issuedCred.name,
+                          station: issuedCred.station,
+                          paired_at: new Date().toISOString(),
+                        });
+                        window.dispatchEvent(new CustomEvent('la-drizzle:session-changed'));
+                        toast.success(`This browser is now paired as ${issuedCred.name}!`);
+                      }}
+                    >
+                      <KeyRound className="h-3.5 w-3.5" /> Pair This Browser Directly
+                    </Button>
+                  </div>
+                </div>
+              </div>
+
+              <details className="rounded-lg border bg-white/70 px-3 py-2 text-xs">
+                <summary className="cursor-pointer font-medium text-muted-foreground flex items-center gap-1.5 select-none">
+                  <ChevronDown className="h-3.5 w-3.5" /> Advanced: manual Device ID &amp; Token fallback
+                </summary>
+                <div className="grid sm:grid-cols-2 gap-2 pt-2.5">
+                  <div className="rounded-lg bg-white border p-2 flex items-center justify-between gap-2">
+                    <div className="truncate font-mono text-[11px]">{issuedCred.device_id}</div>
+                    <Button size="icon" variant="ghost" className="h-7 w-7 shrink-0" onClick={() => { navigator.clipboard.writeText(issuedCred.device_id); toast.success('Device ID copied'); }}>
+                      <Copy className="h-3.5 w-3.5" />
+                    </Button>
+                  </div>
+                  <div className="rounded-lg bg-white border p-2 flex items-center justify-between gap-2">
+                    <div className="truncate font-mono text-[11px]">{issuedCred.device_token}</div>
+                    <Button size="icon" variant="ghost" className="h-7 w-7 shrink-0" onClick={() => { navigator.clipboard.writeText(issuedCred.device_token); toast.success('Device Token copied'); }}>
+                      <Copy className="h-3.5 w-3.5" />
+                    </Button>
+                  </div>
+                </div>
+              </details>
             </div>
           )}
 

@@ -44,6 +44,21 @@ export function clearPairedDevice() {
   clearTerminalSession();
 }
 
+export async function claimDevicePairingCode(code: string): Promise<PairedDeviceCredential> {
+  const clean = code.replace(/\D/g, '');
+  if (clean.length !== 6) {
+    throw new PosApiError('Enter the 6-digit pairing code from Admin → Staff & Devices.', 400, 'INVALID_CODE');
+  }
+  const cred = await callPosApi<PairedDeviceCredential>('device/pair-claim', {
+    method: 'POST',
+    skipAuth: true,
+    body: { code: clean },
+  });
+  savePairedDevice(cred);
+  window.dispatchEvent(new CustomEvent('la-drizzle:session-changed'));
+  return cred;
+}
+
 export function getTerminalSession(): TerminalSession | null {
   try {
     const raw = localStorage.getItem(SESSION_STORAGE_KEY);

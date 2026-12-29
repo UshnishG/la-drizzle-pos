@@ -112,6 +112,21 @@ Deno.serve(async (req: Request) => {
     // -----------------------------------------------------------------------
     // 3. PAIRED DEVICE & CODE-ONLY STAFF SESSION AUTH
     // -----------------------------------------------------------------------
+    if (action === 'device/pair-claim' && req.method === 'POST') {
+      const rl = checkRateLimit(`pair-claim:${ip}`, 10, 10 * 60 * 1000);
+      if (!rl.allowed) {
+        return fail(`Too many pairing attempts. Wait ${rl.retryAfterSec}s.`, 429);
+      }
+      const body = await parseBody<{ code?: string }>(req);
+      const { data, error } = await service.rpc('pos_claim_pairing_code', {
+        p_code: body.code ?? '',
+      });
+      if (error || !data) {
+        return fail(error?.message || 'Invalid or expired pairing code', 400, 'INVALID_PAIRING_CODE');
+      }
+      return ok(data);
+    }
+
     if (action === 'session/start' && req.method === 'POST') {
       const body = await parseBody<{ device_id?: string; device_token?: string; staff_code?: string | null }>(req);
       const deviceId = body.device_id?.trim() || req.headers.get('x-pos-device-id')?.trim();
